@@ -4,7 +4,7 @@ import { ArrowRight } from "lucide-react";
 import { products, categories } from "@/data/products";
 import { ProductCard } from "@/components/ProductCard";
 
-const transition = { duration: 0.2, ease: [0.2, 0, 0, 1] };
+
 
 export default function HomePage() {
   const bestSellers = products.filter((p) => p.isBestSeller);
