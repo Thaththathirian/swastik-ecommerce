@@ -1,0 +1,52 @@
+/* Employee Activity — FullCalendar overrides scoped to #employee-activity-root */
+
+#employee-activity-root * {
+  box-sizing: border-box;
+}
+
+#employee-activity-root .fc-theme-standard .fc-scrollgrid {
+  border-color: #f1f5f9;
+}
+#employee-activity-root .fc-theme-standard td,
+#employee-activity-root .fc-theme-standard th {
+  border-color: #f1f5f9;
+}
+#employee-activity-root .fc-daygrid-day-number {
+  font-size: 13px;
+  color: #64748b;
+  font-weight: 500;
+}
+#employee-activity-root .fc-col-header-cell-cushion {
+  font-size: 11px;
+  font-weight: 700;
+  color: #94a3b8;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+#employee-activity-root .fc-daygrid-day.fc-day-today {
+  background: #eff6ff !important;
+}
+#employee-activity-root .fc-timegrid-slot-label {
+  font-size: 11px;
+  color: #94a3b8;
+}
+#employee-activity-root .fc-timegrid-now-indicator-line {
+  border-color: #ef4444;
+}
+#employee-activity-root .fc-event {
+  cursor: pointer;
+}
+#employee-activity-root .fc-daygrid-event {
+  border-radius: 6px !important;
+  font-size: 11px;
+}
+#employee-activity-root .fc-timegrid-event {
+  border-radius: 8px !important;
+  font-size: 12px;
+}
+#employee-activity-root .fc-event-title {
+  font-weight: 600;
+}
+#employee-activity-root .fc-toolbar {
+  display: none !important;
+}

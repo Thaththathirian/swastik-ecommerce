@@ -14,6 +14,7 @@ import ProductDetailPage from "@/pages/ProductDetailPage";
 import CartPage from "@/pages/CartPage";
 import ComparePage from "@/pages/ComparePage";
 import NotFound from "@/pages/NotFound";
+import EmployeeActivity from "@/pages/employee/EmployeeActivity";
 
 const queryClient = new QueryClient();
 
@@ -33,6 +34,7 @@ const App = () => (
                 <Route path="/product/:slug" element={<ProductDetailPage />} />
                 <Route path="/cart" element={<CartPage />} />
                 <Route path="/compare" element={<ComparePage />} />
+                <Route path="/employee" element={<EmployeeActivity />} />
                 <Route path="*" element={<NotFound />} />
               </Routes>
             </main>
