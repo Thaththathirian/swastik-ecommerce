@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { Product } from "@/types/product";
 import { useCompare } from "@/context/CompareContext";
 
-const transition = { duration: 0.2, ease: [0.2, 0, 0, 1] };
+const transition = { duration: 0.2, ease: [0.2, 0, 0, 1] as [number, number, number, number] };
 
 export function ProductCard({ product }: { product: Product }) {
   const { addItem, removeItem, isInCompare } = useCompare();

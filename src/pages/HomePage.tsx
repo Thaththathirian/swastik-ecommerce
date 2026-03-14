@@ -18,7 +18,7 @@ export default function HomePage() {
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ ...transition, duration: 0.4 }}
+            transition={{ duration: 0.4, ease: [0.2, 0, 0, 1] as [number, number, number, number] }}
             className="max-w-2xl"
           >
             <p className="text-[11px] font-bold uppercase tracking-widest text-primary mb-4">
