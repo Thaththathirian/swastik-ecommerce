@@ -1,18 +1,21 @@
+import { useState } from "react";
 import { motion } from "framer-motion";
 import { Link } from "react-router-dom";
 import { Product } from "@/types/product";
 import { useCompare } from "@/context/CompareContext";
 import { useCart } from "@/context/CartContext";
-import { ShoppingCart, Check } from "lucide-react";
+import { ShoppingCart, ImageOff, Minus, Plus } from "lucide-react";
 
 const transition = { duration: 0.2, ease: [0.2, 0, 0, 1] as [number, number, number, number] };
 
 export function ProductCard({ product }: { product: Product }) {
   const { addItem: addToCompare, removeItem: removeFromCompare, isInCompare } = useCompare();
-  const { addItem, items } = useCart();
+  const { addItem, updateQuantity, items } = useCart();
   const inCompare = isInCompare(product.id);
   const cartItem = items.find((i) => i.product.id === product.id);
   const isOutOfStock = product.stockStatus === "out_of_stock";
+  const [imgError, setImgError] = useState(false);
+  const hasImage = product.media[0]?.url && !imgError;
 
   return (
     <motion.article
@@ -33,13 +36,21 @@ export function ProductCard({ product }: { product: Product }) {
       </button>
 
       <Link to={`/product/${product.slug}`}>
-        <div className="aspect-square overflow-hidden rounded-md bg-zinc-100 outline outline-1 outline-foreground/5 -outline-offset-1">
-          <img
-            src={product.media[0]?.url}
-            alt={product.name}
-            className="h-full w-full object-cover"
-            loading="lazy"
-          />
+        <div className="aspect-square overflow-hidden rounded-md bg-zinc-100 outline outline-1 outline-foreground/5 -outline-offset-1 flex items-center justify-center">
+          {hasImage ? (
+            <img
+              src={product.media[0].url}
+              alt={product.media[0].alt ?? product.name}
+              className="h-full w-full object-cover"
+              loading="lazy"
+              onError={() => setImgError(true)}
+            />
+          ) : (
+            <div className="flex flex-col items-center justify-center gap-2 text-muted-foreground/40 w-full h-full">
+              <ImageOff className="h-10 w-10" />
+              <span className="text-[10px] font-medium">No Image</span>
+            </div>
+          )}
         </div>
       </Link>
 
@@ -75,13 +86,35 @@ export function ProductCard({ product }: { product: Product }) {
       {/* Add to Cart */}
       <div className="mt-4">
         {cartItem ? (
-          <Link
-            to="/cart"
-            className="w-full flex items-center justify-center gap-1.5 bg-success/10 text-success py-2 rounded-md text-[11px] font-bold transition-colors hover:bg-success/15"
-          >
-            <Check className="h-3 w-3" />
-            IN CART ({cartItem.quantity}) — VIEW
-          </Link>
+          <div className="flex items-center gap-2">
+            {/* View Cart button */}
+            <Link
+              to="/cart"
+              className="flex-1 flex items-center justify-center gap-1.5 bg-success/10 text-success border border-success/25 py-2 rounded-md text-[11px] font-bold hover:bg-success/20 transition-colors"
+            >
+              <ShoppingCart className="h-3.5 w-3.5" />
+              View Cart
+            </Link>
+
+            {/* Qty controls button */}
+            <div className="flex items-center border border-foreground/15 rounded-md overflow-hidden">
+              <button
+                onClick={() => updateQuantity(product.id, cartItem.quantity - 1)}
+                className="w-8 h-[34px] flex items-center justify-center hover:bg-muted transition-colors"
+              >
+                <Minus className="h-3 w-3" />
+              </button>
+              <span className="text-xs font-bold tabular-nums text-foreground w-6 text-center border-x border-foreground/15">
+                {cartItem.quantity}
+              </span>
+              <button
+                onClick={() => updateQuantity(product.id, cartItem.quantity + 1)}
+                className="w-8 h-[34px] flex items-center justify-center hover:bg-muted transition-colors"
+              >
+                <Plus className="h-3 w-3" />
+              </button>
+            </div>
+          </div>
         ) : (
           <button
             onClick={() => !isOutOfStock && addItem(product)}
