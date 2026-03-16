@@ -36,9 +36,18 @@ const App = () => (
                 <Route path="/cart" element={<CartPage />} />
                 <Route path="/compare" element={<ComparePage />} />
                 <Route path="/employee" element={<EmployeeList />} />
-                <Route path="/master/employee/:id" element={<EmployeeActivity />} />
-                <Route path="/master/product_item_view" element={<LegacyProductItemView />} />
-                <Route path="/public_html/master/product_item_view" element={<LegacyProductItemView />} />
+                <Route
+                  path="/master/employee/:id"
+                  element={<EmployeeActivity />}
+                />
+                <Route
+                  path="/master/product_item_view"
+                  element={<LegacyProductItemView />}
+                />
+                <Route
+                  path="/public_html/master/product_item_view"
+                  element={<LegacyProductItemView />}
+                />
                 <Route path="*" element={<NotFound />} />
               </Routes>
             </main>
