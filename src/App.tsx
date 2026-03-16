@@ -35,6 +35,7 @@ const App = () => (
                 <Route path="/cart" element={<CartPage />} />
                 <Route path="/compare" element={<ComparePage />} />
                 <Route path="/employee" element={<EmployeeActivity />} />
+                <Route path="/master/employee/:id" element={<EmployeeActivity />} />
                 <Route path="*" element={<NotFound />} />
               </Routes>
             </main>

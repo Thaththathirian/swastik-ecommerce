@@ -3,7 +3,14 @@
     "allow": [
       "Bash(npx tsc:*)",
       "Bash(xargs grep:*)",
-      "Bash(npm install:*)"
+      "Bash(npm install:*)",
+      "Bash(rm -f \"D:/Xampp/htdocs/ERP/public_html/swastik-ecommerce/assets/index-4DqydwPk.js\")",
+      "Bash(rm -f \"D:/Xampp/htdocs/ERP/public_html/swastik-ecommerce/assets/index-CeUDLMLk.css\")",
+      "Bash(cp \"D:/Xampp/htdocs/ERP/public_html/swastik-ecommerce/assets/assets/index-DzbvhUtI.js\" \"D:/Xampp/htdocs/ERP/public_html/swastik-ecommerce/assets/\")",
+      "Bash(cp \"D:/Xampp/htdocs/ERP/public_html/swastik-ecommerce/assets/assets/index-CeUDLMLk.css\" \"D:/Xampp/htdocs/ERP/public_html/swastik-ecommerce/assets/\")",
+      "Bash(rm -rf \"D:/Xampp/htdocs/ERP/public_html/swastik-ecommerce/assets/assets\")",
+      "Bash(rm -f \"D:/Xampp/htdocs/ERP/public_html/swastik-ecommerce/assets/\"*.js \"D:/Xampp/htdocs/ERP/public_html/swastik-ecommerce/assets/\"*.css)",
+      "Bash(cp \"e:/Web Designs/Warx/Yokesh/swastik/swastik-products-ecommerce/dist/assets/\"* \"D:/Xampp/htdocs/ERP/public_html/swastik-ecommerce/assets/\")"
     ]
   }
 }
