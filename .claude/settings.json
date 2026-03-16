@@ -1,0 +1,12 @@
+{
+  "permissions": {
+    "allow": [
+      "Read(//d/Xampp/htdocs/ERP/**)",
+      "Bash(node -e \"const {execSync} = require\\(''''child_process''''\\); try { execSync\\(''''npx vite build --mode development 2>&1'''', {timeout: 30000}\\); } catch\\(e\\) { console.log\\(e.stdout?.toString\\(\\).slice\\(0,2000\\)\\); }\")",
+      "Bash(node -e \"const {execSync} = require\\(''''child_process''''\\); try { execSync\\(''''npx vite build --mode development 2>&1'''', {timeout: 30000}\\); console.log\\(''''BUILD OK''''\\); } catch\\(e\\) { console.log\\(e.stdout?.toString\\(\\).slice\\(0,1000\\)\\); }\")"
+    ],
+    "additionalDirectories": [
+      "d:\\Xampp\\htdocs\\ERP\\public_html\\application\\views\\master"
+    ]
+  }
+}
