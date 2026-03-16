@@ -8,6 +8,7 @@ export default function LegacyProductItemView() {
 
   const productId =
     searchParams.get("product_id") ||
+    searchParams.get("product_id") ||
     searchParams.get("id") ||
     searchParams.get("pid") ||
     undefined;

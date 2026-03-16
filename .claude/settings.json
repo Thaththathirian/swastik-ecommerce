@@ -3,10 +3,15 @@
     "allow": [
       "Read(//d/Xampp/htdocs/ERP/**)",
       "Bash(node -e \"const {execSync} = require\\(''''child_process''''\\); try { execSync\\(''''npx vite build --mode development 2>&1'''', {timeout: 30000}\\); } catch\\(e\\) { console.log\\(e.stdout?.toString\\(\\).slice\\(0,2000\\)\\); }\")",
-      "Bash(node -e \"const {execSync} = require\\(''''child_process''''\\); try { execSync\\(''''npx vite build --mode development 2>&1'''', {timeout: 30000}\\); console.log\\(''''BUILD OK''''\\); } catch\\(e\\) { console.log\\(e.stdout?.toString\\(\\).slice\\(0,1000\\)\\); }\")"
+      "Bash(node -e \"const {execSync} = require\\(''''child_process''''\\); try { execSync\\(''''npx vite build --mode development 2>&1'''', {timeout: 30000}\\); console.log\\(''''BUILD OK''''\\); } catch\\(e\\) { console.log\\(e.stdout?.toString\\(\\).slice\\(0,1000\\)\\); }\")",
+      "Bash(find d:/Xampp/htdocs/ERP/swastik-ecommerce-emp/src -type f \\\\\\(-name *.tsx -o -name *.ts -o -name *.jsx -o -name *.js -o -name *.css \\\\\\))",
+      "Bash(cp \"d:/Xampp/htdocs/ERP/swastik-ecommerce-emp/dist/assets/index-2qR0wGac.js\" \"d:/Xampp/htdocs/ERP/public_html/swastik-ecommerce/assets/\")",
+      "Bash(cp \"d:/Xampp/htdocs/ERP/swastik-ecommerce-emp/dist/assets/index-Bj4z6tnw.css\" \"d:/Xampp/htdocs/ERP/public_html/swastik-ecommerce/assets/\")",
+      "Bash(rm \"d:/Xampp/htdocs/ERP/public_html/swastik-ecommerce/assets/index-CAaZw2Eo.js\" \"d:/Xampp/htdocs/ERP/public_html/swastik-ecommerce/assets/index-D0ZjTcyp.css\")"
     ],
     "additionalDirectories": [
-      "d:\\Xampp\\htdocs\\ERP\\public_html\\application\\views\\master"
+      "d:\\Xampp\\htdocs\\ERP\\public_html\\application\\views\\master",
+      "d:\\Xampp\\htdocs\\ERP\\public_html\\swastik-ecommerce\\assets"
     ]
   }
 }
