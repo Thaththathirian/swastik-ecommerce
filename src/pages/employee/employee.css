@@ -1,52 +1,35 @@
-/* Employee Activity — FullCalendar overrides scoped to #employee-activity-root */
+/* Employee Activity — FullCalendar overrides */
 
-#employee-activity-root * {
-  box-sizing: border-box;
-}
+#employee-activity-root * { box-sizing: border-box; }
 
-#employee-activity-root .fc-theme-standard .fc-scrollgrid {
-  border-color: #f1f5f9;
-}
+#employee-activity-root .fc-theme-standard .fc-scrollgrid { border-color: #f1f5f9; }
 #employee-activity-root .fc-theme-standard td,
-#employee-activity-root .fc-theme-standard th {
-  border-color: #f1f5f9;
-}
+#employee-activity-root .fc-theme-standard th { border-color: #f1f5f9; }
+
 #employee-activity-root .fc-daygrid-day-number {
-  font-size: 13px;
-  color: #64748b;
-  font-weight: 500;
+  font-size: 13px; color: #64748b; font-weight: 600; padding: 5px 7px;
 }
 #employee-activity-root .fc-col-header-cell-cushion {
-  font-size: 11px;
-  font-weight: 700;
-  color: #94a3b8;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
+  font-size: 12px; font-weight: 700; color: #94a3b8;
+  text-transform: uppercase; letter-spacing: 0.06em; padding: 8px;
 }
-#employee-activity-root .fc-daygrid-day.fc-day-today {
-  background: #eff6ff !important;
-}
-#employee-activity-root .fc-timegrid-slot-label {
-  font-size: 11px;
-  color: #94a3b8;
-}
-#employee-activity-root .fc-timegrid-now-indicator-line {
-  border-color: #ef4444;
-}
-#employee-activity-root .fc-event {
-  cursor: pointer;
-}
-#employee-activity-root .fc-daygrid-event {
-  border-radius: 6px !important;
-  font-size: 11px;
-}
-#employee-activity-root .fc-timegrid-event {
-  border-radius: 8px !important;
-  font-size: 12px;
-}
-#employee-activity-root .fc-event-title {
-  font-weight: 600;
-}
-#employee-activity-root .fc-toolbar {
-  display: none !important;
-}
+#employee-activity-root .fc-daygrid-day.fc-day-today { background: #eef2ff !important; }
+#employee-activity-root .fc-daygrid-day.fc-day-today .fc-daygrid-day-number { color: #4f46e5; font-weight: 800; }
+
+#employee-activity-root .fc-day-sat .fc-daygrid-day-number,
+#employee-activity-root .fc-day-sun .fc-daygrid-day-number { color: #cbd5e1; }
+
+#employee-activity-root .fc-timegrid-slot-label { font-size: 12px; color: #94a3b8; }
+#employee-activity-root .fc-timegrid-now-indicator-line { border-color: #6366f1; border-width: 2px; }
+#employee-activity-root .fc-timegrid-now-indicator-arrow { border-top-color: #6366f1; border-bottom-color: #6366f1; }
+
+#employee-activity-root .fc-event { cursor: pointer; transition: opacity 0.12s; }
+#employee-activity-root .fc-event:hover { opacity: 0.82; }
+#employee-activity-root .fc-daygrid-event { border-radius: 5px !important; font-size: 11px; margin: 1px 2px !important; }
+#employee-activity-root .fc-timegrid-event { border-radius: 8px !important; font-size: 12px; }
+#employee-activity-root .fc-event-title { font-weight: 700; }
+#employee-activity-root .fc-toolbar { display: none !important; }
+#employee-activity-root .fc-daygrid-day-frame { min-height: 64px; }
+
+#employee-activity-root .fc-scroller::-webkit-scrollbar { width: 3px; height: 3px; }
+#employee-activity-root .fc-scroller::-webkit-scrollbar-thumb { background: #e2e8f0; border-radius: 99px; }

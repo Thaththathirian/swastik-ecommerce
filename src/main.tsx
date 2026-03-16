@@ -1,6 +1,7 @@
 import { createRoot } from "react-dom/client";
 import App from "./App.tsx";
 import EmployeeActivity from "@/pages/employee/EmployeeActivity";
+import EmployeeList from "@/pages/employee/EmployeeList";
 import "./index.css";
 
 declare global {
@@ -11,6 +12,9 @@ declare global {
 
 const erpPage = window.ERP_PAGE;
 
-createRoot(document.getElementById("root")!).render(
-  erpPage === "employee_activity" ? <EmployeeActivity /> : <App />
-);
+const root =
+  erpPage === "employee_activity" ? <EmployeeActivity /> :
+  erpPage === "employee_list"     ? <EmployeeList />     :
+  <App />;
+
+createRoot(document.getElementById("root")!).render(root);
