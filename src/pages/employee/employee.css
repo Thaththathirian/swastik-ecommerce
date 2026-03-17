@@ -8,6 +8,8 @@ h4.font-weight-bold {
 /* Employee Activity — FullCalendar overrides */
 
 #employee-activity-root * { box-sizing: border-box; }
+#employee-activity-root button:focus,
+#employee-activity-root button:focus-visible { outline: none !important; box-shadow: none !important; }
 
 #employee-activity-root .fc-theme-standard .fc-scrollgrid { border-color: #f1f5f9; }
 #employee-activity-root .fc-theme-standard td,
