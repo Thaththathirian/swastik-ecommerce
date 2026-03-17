@@ -46,6 +46,45 @@ interface PunchRecord {
 }
 
 /* ── Helpers ─────────────────────────────────────────────────────────────── */
+
+// Date format converters (internal = YYYY-MM-DD, API = DD-MM-YYYY / MM-YYYY)
+const toMMYYYY    = (yyyymm: string)    => yyyymm.split('-').reverse().join('-')         // YYYY-MM  → MM-YYYY
+const toDDMMYYYY  = (yyyymmdd: string)  => yyyymmdd.split('-').reverse().join('-')       // YYYY-MM-DD → DD-MM-YYYY
+const fromDDMMYYYY = (s: string): string => { const [d, m, y] = s.split('-'); return y ? `${y}-${m}-${d}` : s }
+
+// Timezone-safe helpers: always work in LOCAL date, never call toISOString()
+const localISO  = (d: Date): string =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+const parseDate = (s: string): Date => new Date(s + 'T00:00:00')  // force local time parse
+
+// Shared week helpers
+function weeksInMonth(year: number, mIdx: number): { start: Date; end: Date }[] {
+  const weeks: { start: Date; end: Date }[] = []
+  const lastDay = new Date(year, mIdx + 1, 0)
+  const cur = new Date(year, mIdx, 1)
+  const dow = cur.getDay(); cur.setDate(cur.getDate() - (dow === 0 ? 6 : dow - 1))
+  while (cur <= lastDay) {
+    const s = new Date(cur), e = new Date(cur); e.setDate(e.getDate() + 6)
+    weeks.push({ start: s, end: e }); cur.setDate(cur.getDate() + 7)
+  }
+  return weeks
+}
+
+function weekInfoFromMonday(mondayISO: string): { monthStr: string; weekNum: number } {
+  const d = parseDate(mondayISO)
+  for (let offset = 0; offset <= 1; offset++) {
+    const mo = (d.getMonth() - offset + 12) % 12
+    const y  = offset > 0 && d.getMonth() === 0 ? d.getFullYear() - 1 : d.getFullYear()
+    const idx = weeksInMonth(y, mo).findIndex(w => localISO(w.start) === mondayISO)
+    if (idx >= 0) return { monthStr: `${String(mo + 1).padStart(2, '0')}-${y}`, weekNum: idx + 1 }
+  }
+  return { monthStr: `${String(d.getMonth() + 1).padStart(2, '0')}-${d.getFullYear()}`, weekNum: 1 }
+}
+
+function normalizeRecord(p: PunchRecord): PunchRecord {
+  return { ...p, date: fromDDMMYYYY(p.date) }
+}
+
 function fmtMin(min: number): string {
   if (!min) return '--'
   return `${Math.floor(min / 60)}h ${String(min % 60).padStart(2, '0')}m`
@@ -177,118 +216,269 @@ function AttendanceTab({ punchData, month, onMonthChange, loading }: AttendanceT
   const [navLabel,    setNavLabel]   = useState('')
   const [showPicker,  setShowPicker] = useState(false)
   const [pickerYear,  setPickerYear] = useState(parseInt(month.split('-')[0]))
+  const [pickerStep,  setPickerStep] = useState<'year-sel' | 'month' | 'week' | 'day'>('month')
+  const [pickerMon,   setPickerMon]  = useState(0)   // 0-indexed, used in step 2
+
+  // Range view states
+  const [rangeFrom,    setRangeFrom]    = useState('')
+  const [rangeTo,      setRangeTo]      = useState('')
+  const [rangeData,    setRangeData]    = useState<PunchRecord[]>([])
+  const [rangeLoading, setRangeLoading] = useState(false)
 
   const MONTH_NAMES = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']
 
   useEffect(() => {
-    const handler = () => setShowPicker(false)
+    const handler = () => { setShowPicker(false); setPickerStep('month') }
     document.addEventListener('click', handler)
     return () => document.removeEventListener('click', handler)
   }, [])
 
   const totalMin = punchData.reduce((s, p) => s + (p.total_minutes || 0), 0)
 
+  // Only jump to month-01 if the calendar isn't already showing that month
   useEffect(() => {
     const api = calRef.current?.getApi()
-    if (api) api.gotoDate(month + '-01')
+    if (!api) return
+    const cur = api.getDate()
+    const curMonth = `${cur.getFullYear()}-${String(cur.getMonth() + 1).padStart(2, '0')}`
+    if (curMonth !== month) api.gotoDate(month + '-01')
   }, [month])
 
-  const navStep = (delta: number) => {
+  // ── helpers ──────────────────────────────────────────────────────────────
+  const toISO = localISO
+
+  const getDaysInMonth    = (y: number, m: number) => new Date(y, m + 1, 0).getDate()
+  const getFirstDayOffset = (y: number, m: number) => { const d = new Date(y, m, 1).getDay(); return d === 0 ? 6 : d - 1 }
+
+  const navigateTo = (iso: string, calView: string) => {
     const api = calRef.current?.getApi()
     if (!api) return
-    delta > 0 ? api.next() : api.prev()
+    api.changeView(calView)
+    api.gotoDate(iso)
+    setView(calView)
+    const newMonth = iso.slice(0, 7)
+    if (newMonth !== month) {
+      const [cy, cm] = month.split('-').map(Number)
+      const [ny, nm] = newMonth.split('-').map(Number)
+      onMonthChange((ny - cy) * 12 + (nm - cm))
+    }
+    setShowPicker(false)
+    setPickerStep('month')
+  }
+
+  const fetchRange = () => {
+    if (!rangeFrom || !rangeTo || rangeFrom > rangeTo) return
+    setRangeLoading(true)
+    fetch(`${BASE_URL}attendance/data/${EMPLOYEE_ID}?from=${toDDMMYYYY(rangeFrom)}&to=${toDDMMYYYY(rangeTo)}`)
+      .then(r => r.json())
+      .then((d: { punches?: PunchRecord[] }) => {
+        const all = (d.punches || []).map(normalizeRecord).sort((a, b) => a.date.localeCompare(b.date))
+        setRangeData(all)
+        setRangeLoading(false)
+      })
+      .catch(() => setRangeLoading(false))
+  }
+
+  const navStep = (delta: number) => {
+    if (view === 'range') return
+    const api = calRef.current?.getApi()
+    if (!api) return
+    if (delta > 0) api.next(); else api.prev()
   }
 
   const switchView = (v: string) => {
     setView(v)
-    calRef.current?.getApi()?.changeView(v)
+    if (v !== 'range') calRef.current?.getApi()?.changeView(v)
   }
 
   const VIEWS = [
     { key: 'timeGridDay',  label: 'Day'   },
     { key: 'timeGridWeek', label: 'Week'  },
     { key: 'dayGridMonth', label: 'Month' },
+    { key: 'range',        label: 'Range' },
   ]
+
+  // ── picker open ───────────────────────────────────────────────────────────
+  const openPicker = (e: React.MouseEvent) => {
+    e.stopPropagation()
+    setPickerYear(parseInt(month.split('-')[0]))
+    setPickerStep('month')
+    setShowPicker(v => !v)
+  }
+
+  // ── picker: month selected ────────────────────────────────────────────────
+  const handleMonthSelect = (y: number, mIdx: number) => {
+    if (view === 'dayGridMonth') {
+      const [cy, cm] = month.split('-').map(Number)
+      onMonthChange((y - cy) * 12 + (mIdx + 1 - cm))
+      setShowPicker(false)
+    } else if (view === 'timeGridWeek') {
+      setPickerYear(y); setPickerMon(mIdx); setPickerStep('week')
+    } else if (view === 'timeGridDay') {
+      setPickerYear(y); setPickerMon(mIdx); setPickerStep('day')
+    } else {
+      setShowPicker(false)
+    }
+  }
+
+  const todayISO = new Date().toISOString().slice(0, 10)
 
   return (
     <div className="space-y-3">
 
       {/* Compact toolbar */}
       <div className="flex items-center justify-between flex-wrap gap-2">
-        {/* Month nav */}
+        {/* Nav */}
         <div className="flex items-center gap-1.5">
-          <button
-            onClick={() => view === 'dayGridMonth' ? onMonthChange(-1) : navStep(-1)}
-            className="w-7 h-7 rounded-md border border-slate-200 bg-white flex items-center justify-center text-slate-500 hover:bg-slate-50 transition-colors cursor-pointer"
-          >
-            <ChevronLeft className="w-4 h-4" />
-          </button>
+          {view !== 'range' && (
+            <button
+              onClick={() => view === 'dayGridMonth' ? onMonthChange(-1) : navStep(-1)}
+              className="w-7 h-7 rounded-md border border-slate-200 bg-white flex items-center justify-center text-slate-500 hover:bg-slate-50 transition-colors cursor-pointer"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+          )}
           <div className="relative">
             <button
-              onClick={e => { e.stopPropagation(); setPickerYear(parseInt(month.split('-')[0])); setShowPicker(v => !v) }}
+              onClick={openPicker}
               className="text-base font-bold text-slate-800 min-w-[180px] text-center bg-transparent border-0 cursor-pointer hover:underline decoration-dotted underline-offset-2"
               style={{ color: showPicker ? THEME.primary : undefined }}
             >
-              {navLabel}
+              {view === 'range' ? 'Custom Range' : navLabel}
             </button>
 
-            {showPicker && (
-              <div onClick={e => e.stopPropagation()} className="absolute left-1/2 z-50 bg-white border border-slate-200 rounded-xl shadow-xl p-3 w-52" style={{ transform: 'translateX(-50%)', top: '2rem' }}>
-                <div className="flex items-center justify-between mb-2 px-1">
-                  <button onClick={() => setPickerYear(y => y - 1)} className="w-6 h-6 rounded flex items-center justify-center hover:bg-slate-100 border-0 bg-transparent cursor-pointer text-slate-500"><ChevronLeft className="w-3.5 h-3.5" /></button>
-                  <span className="text-sm font-bold text-slate-700">{pickerYear}</span>
-                  <button onClick={() => setPickerYear(y => y + 1)} className="w-6 h-6 rounded flex items-center justify-center hover:bg-slate-100 border-0 bg-transparent cursor-pointer text-slate-500"><ChevronRight className="w-3.5 h-3.5" /></button>
-                </div>
-                <div className="grid grid-cols-3 gap-1">
-                  {MONTH_NAMES.map((mn, i) => {
-                    const isActive = pickerYear === parseInt(month.split('-')[0]) && i === parseInt(month.split('-')[1]) - 1
-                    return (
-                      <button
-                        key={mn}
-                        onClick={() => {
-                          const [cy, cm] = month.split('-').map(Number)
-                          onMonthChange((pickerYear - cy) * 12 + (i + 1 - cm))
-                          setShowPicker(false)
-                        }}
-                        className="text-xs font-semibold py-1.5 rounded-lg border-0 cursor-pointer transition-colors"
-                        style={isActive ? { backgroundColor: THEME.primary, color: '#fff' } : { backgroundColor: 'transparent', color: '#475569' }}
-                        onMouseEnter={e => { if (!isActive) (e.currentTarget as HTMLElement).style.backgroundColor = '#f1f5f9' }}
-                        onMouseLeave={e => { if (!isActive) (e.currentTarget as HTMLElement).style.backgroundColor = 'transparent' }}
-                      >{mn}</button>
-                    )
-                  })}
-                </div>
+            {showPicker && view !== 'range' && (
+              <div onClick={e => e.stopPropagation()} className="absolute left-1/2 z-50 bg-white border border-slate-200 rounded-xl shadow-xl p-3" style={{ transform: 'translateX(-50%)', top: '2rem', width: pickerStep === 'day' ? '15rem' : '13rem' }}>
+
+                {/* ── Year selector ── */}
+                {pickerStep === 'year-sel' && (() => {
+                  const base = Math.floor(pickerYear / 10) * 10
+                  return (<>
+                    <div className="flex items-center justify-between mb-2 px-1">
+                      <button onClick={() => setPickerYear(y => y - 10)} className="w-6 h-6 rounded flex items-center justify-center hover:bg-slate-100 border-0 bg-transparent cursor-pointer text-slate-500"><ChevronLeft className="w-3.5 h-3.5" /></button>
+                      <span className="text-sm font-bold text-slate-700">{base} – {base + 9}</span>
+                      <button onClick={() => setPickerYear(y => y + 10)} className="w-6 h-6 rounded flex items-center justify-center hover:bg-slate-100 border-0 bg-transparent cursor-pointer text-slate-500"><ChevronRight className="w-3.5 h-3.5" /></button>
+                    </div>
+                    <div className="grid grid-cols-4 gap-1">
+                      {Array.from({ length: 10 }, (_, i) => base + i).map(y => {
+                        const isActive = y === parseInt(month.split('-')[0])
+                        return (
+                          <button key={y}
+                            onClick={() => { setPickerYear(y); setPickerStep('month') }}
+                            className="text-xs font-semibold py-1.5 rounded-lg border-0 cursor-pointer transition-colors"
+                            style={isActive ? { backgroundColor: THEME.primary, color: '#fff' } : { backgroundColor: 'transparent', color: '#475569' }}
+                            onMouseEnter={e => { if (!isActive) (e.currentTarget as HTMLElement).style.backgroundColor = '#f1f5f9' }}
+                            onMouseLeave={e => { if (!isActive) (e.currentTarget as HTMLElement).style.backgroundColor = 'transparent' }}
+                          >{y}</button>
+                        )
+                      })}
+                    </div>
+                  </>)
+                })()}
+
+                {/* ── Step 1: Month grid ── */}
+                {pickerStep === 'month' && (<>
+                  <div className="flex items-center justify-between mb-2 px-1">
+                    <button onClick={() => setPickerYear(y => y - 1)} className="w-6 h-6 rounded flex items-center justify-center hover:bg-slate-100 border-0 bg-transparent cursor-pointer text-slate-500"><ChevronLeft className="w-3.5 h-3.5" /></button>
+                    <button onClick={() => setPickerStep('year-sel')} className="text-sm font-bold text-slate-700 border-0 bg-transparent cursor-pointer hover:underline decoration-dotted" style={{ color: THEME.primary }}>{pickerYear}</button>
+                    <button onClick={() => setPickerYear(y => y + 1)} className="w-6 h-6 rounded flex items-center justify-center hover:bg-slate-100 border-0 bg-transparent cursor-pointer text-slate-500"><ChevronRight className="w-3.5 h-3.5" /></button>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1">
+                    {MONTH_NAMES.map((mn, i) => {
+                      const isActive = pickerYear === parseInt(month.split('-')[0]) && i === parseInt(month.split('-')[1]) - 1
+                      return (
+                        <button
+                          key={mn}
+                          onClick={() => handleMonthSelect(pickerYear, i)}
+                          className="text-xs font-semibold py-1.5 rounded-lg border-0 cursor-pointer transition-colors"
+                          style={isActive ? { backgroundColor: THEME.primary, color: '#fff' } : { backgroundColor: 'transparent', color: '#475569' }}
+                          onMouseEnter={e => { if (!isActive) (e.currentTarget as HTMLElement).style.backgroundColor = '#f1f5f9' }}
+                          onMouseLeave={e => { if (!isActive) (e.currentTarget as HTMLElement).style.backgroundColor = 'transparent' }}
+                        >{mn}</button>
+                      )
+                    })}
+                  </div>
+                </>)}
+
+                {/* ── Step 2a: Week list ── */}
+                {pickerStep === 'week' && (<>
+                  <div className="flex items-center gap-1 mb-2">
+                    <button onClick={() => setPickerStep('month')} className="w-6 h-6 rounded flex items-center justify-center hover:bg-slate-100 border-0 bg-transparent cursor-pointer text-slate-500"><ChevronLeft className="w-3.5 h-3.5" /></button>
+                    <span className="text-sm font-bold text-slate-700 flex-1 text-center">{MONTH_NAMES[pickerMon]} {pickerYear}</span>
+                  </div>
+                  <div className="space-y-0.5">
+                    {weeksInMonth(pickerYear, pickerMon).map((wk, idx) => {
+                      const label = `${MONTH_NAMES[wk.start.getMonth()]} ${wk.start.getDate()} – ${MONTH_NAMES[wk.end.getMonth()]} ${wk.end.getDate()}`
+                      return (
+                        <button
+                          key={idx}
+                          onClick={() => navigateTo(toISO(wk.start), 'timeGridWeek')}
+                          className="w-full text-left text-xs font-semibold px-2.5 py-2 rounded-lg hover:bg-slate-100 border-0 bg-transparent cursor-pointer text-slate-600 flex items-center gap-2"
+                        >
+                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded" style={{ backgroundColor: THEME.primaryBg, color: THEME.primary }}>W{idx + 1}</span>
+                          {label}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </>)}
+
+                {/* ── Step 2b: Day calendar ── */}
+                {pickerStep === 'day' && (<>
+                  <div className="flex items-center gap-1 mb-2">
+                    <button onClick={() => setPickerStep('month')} className="w-6 h-6 rounded flex items-center justify-center hover:bg-slate-100 border-0 bg-transparent cursor-pointer text-slate-500"><ChevronLeft className="w-3.5 h-3.5" /></button>
+                    <span className="text-sm font-bold text-slate-700 flex-1 text-center">{MONTH_NAMES[pickerMon]} {pickerYear}</span>
+                  </div>
+                  <div className="grid grid-cols-7 gap-0.5 text-center">
+                    {['M','T','W','T','F','S','S'].map((d, i) => (
+                      <div key={i} className="text-[10px] text-slate-400 font-bold py-0.5">{d}</div>
+                    ))}
+                    {Array.from({ length: getFirstDayOffset(pickerYear, pickerMon) }).map((_, i) => <div key={`e${i}`} />)}
+                    {Array.from({ length: getDaysInMonth(pickerYear, pickerMon) }, (_, i) => i + 1).map(day => {
+                      const dateStr = `${pickerYear}-${String(pickerMon + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+                      const isToday = dateStr === todayISO
+                      return (
+                        <button
+                          key={day}
+                          onClick={() => navigateTo(dateStr, 'timeGridDay')}
+                          className="text-xs font-semibold py-1 rounded border-0 cursor-pointer transition-colors"
+                          style={isToday ? { backgroundColor: THEME.primary, color: '#fff' } : { backgroundColor: 'transparent', color: '#475569' }}
+                          onMouseEnter={e => { if (!isToday) (e.currentTarget as HTMLElement).style.backgroundColor = '#f1f5f9' }}
+                          onMouseLeave={e => { if (!isToday) (e.currentTarget as HTMLElement).style.backgroundColor = 'transparent' }}
+                        >{day}</button>
+                      )
+                    })}
+                  </div>
+                </>)}
               </div>
             )}
           </div>
-          <button
-            onClick={() => view === 'dayGridMonth' ? onMonthChange(1) : navStep(1)}
-            className="w-7 h-7 rounded-md border border-slate-200 bg-white flex items-center justify-center text-slate-500 hover:bg-slate-50 transition-colors cursor-pointer"
-          >
-            <ChevronRight className="w-4 h-4" />
-          </button>
+          {view !== 'range' && (
+            <button
+              onClick={() => view === 'dayGridMonth' ? onMonthChange(1) : navStep(1)}
+              className="w-7 h-7 rounded-md border border-slate-200 bg-white flex items-center justify-center text-slate-500 hover:bg-slate-50 transition-colors cursor-pointer"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          )}
           {loading && <Loader2 className="w-3.5 h-3.5 animate-spin ml-1" style={{ color: THEME.primary }} />}
         </div>
 
         {/* Right controls */}
         <div className="flex items-center gap-2">
-          {totalMin > 0 && (
+          {totalMin > 0 && view !== 'range' && (
             <span className="flex items-center gap-1 text-sm font-semibold text-slate-500">
               <Clock className="w-4 h-4" style={{ color: THEME.primary }} />
               {fmtMin(totalMin)}
             </span>
           )}
-          {/* View toggle */}
           <div className="flex rounded-lg border border-slate-200 overflow-hidden bg-white text-sm">
             {VIEWS.map((v, i) => (
               <button
                 key={v.key}
                 onClick={() => switchView(v.key)}
-                className={`px-4 py-1.5 border-0 cursor-pointer font-semibold transition-colors
-                  ${i > 0 ? 'border-l border-slate-200' : ''}`}
-                style={view === v.key
-                  ? { backgroundColor: THEME.primary, color: '#fff' }
-                  : { backgroundColor: 'transparent', color: '#64748b' }}
+                className={`px-4 py-1.5 border-0 cursor-pointer font-semibold transition-colors ${i > 0 ? 'border-l border-slate-200' : ''}`}
+                style={view === v.key ? { backgroundColor: THEME.primary, color: '#fff' } : { backgroundColor: 'transparent', color: '#64748b' }}
               >
                 {v.label}
               </button>
@@ -297,72 +487,167 @@ function AttendanceTab({ punchData, month, onMonthChange, loading }: AttendanceT
         </div>
       </div>
 
-      {/* Legend */}
-      <div className="flex items-center gap-3 flex-wrap">
-        {[
-          { color: '#22c55e', label: 'Present' },
-          { color: '#ef4444', label: 'Absent'  },
-          { color: '#f59e0b', label: 'Partial' },
-        ].map(item => (
-          <span key={item.label} className="flex items-center gap-1.5 text-xs text-slate-400 font-medium">
-            <span className="w-2 h-2 rounded-full inline-block" style={{ backgroundColor: item.color }} />
-            {item.label}
-          </span>
-        ))}
-      </div>
-
-      {/* Calendar */}
-      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-        <FullCalendar
-          ref={calRef}
-          plugins={[dayGridPlugin, timeGridPlugin]}
-          initialView="dayGridMonth"
-          initialDate={month + '-01'}
-          events={buildEvents(punchData, view)}
-          headerToolbar={false}
-          fixedWeekCount={false}
-          height={view === 'timeGridDay' ? 540 : view === 'timeGridWeek' ? 600 : 'auto'}
-          dayCellContent={arg => (
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', padding: '2px 4px' }}>
-              <span style={{ fontSize: 13, fontWeight: 600, color: arg.isToday ? THEME.primary : undefined }}>{arg.dayNumberText}</span>
-              {arg.isToday && (
-                <span style={{ fontSize: 9, fontWeight: 700, color: '#fff', background: THEME.primary, borderRadius: 3, padding: '1px 4px', marginTop: 2, letterSpacing: '0.04em' }}>TODAY</span>
+      {/* ── Range view ──────────────────────────────────────────────────────── */}
+      {view === 'range' ? (
+        <div className="space-y-3">
+          <div className="bg-white rounded-xl border border-slate-200 p-4">
+            <div className="flex items-center gap-3 flex-wrap">
+              <div className="flex items-center gap-2">
+                <label className="text-sm font-semibold text-slate-500 whitespace-nowrap">From</label>
+                <input
+                  type="date"
+                  value={rangeFrom}
+                  onChange={e => setRangeFrom(e.target.value)}
+                  className="border border-slate-200 rounded-lg px-3 py-1.5 text-sm text-slate-700 focus:outline-none"
+                  style={{ borderColor: rangeFrom ? THEME.primary : undefined }}
+                />
+              </div>
+              <div className="flex items-center gap-2">
+                <label className="text-sm font-semibold text-slate-500 whitespace-nowrap">To</label>
+                <input
+                  type="date"
+                  value={rangeTo}
+                  min={rangeFrom || undefined}
+                  onChange={e => setRangeTo(e.target.value)}
+                  className="border border-slate-200 rounded-lg px-3 py-1.5 text-sm text-slate-700 focus:outline-none"
+                  style={{ borderColor: rangeTo ? THEME.primary : undefined }}
+                />
+              </div>
+              <button
+                onClick={fetchRange}
+                disabled={!rangeFrom || !rangeTo || rangeLoading}
+                className="flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-sm font-semibold text-white border-0 cursor-pointer transition-opacity"
+                style={{ backgroundColor: (!rangeFrom || !rangeTo) ? '#94a3b8' : THEME.primary, opacity: rangeLoading ? 0.7 : 1 }}
+              >
+                {rangeLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Calendar className="w-3.5 h-3.5" />}
+                Show
+              </button>
+              {rangeData.length > 0 && (
+                <span className="text-xs text-slate-400 font-medium">
+                  {rangeData.length} days · {fmtMin(rangeData.reduce((s, p) => s + p.total_minutes, 0))} total ·{' '}
+                  {rangeData.filter(p => p.is_present).length} present
+                </span>
               )}
             </div>
-          )}
-          eventClick={info => setSelDay(info.event.extendedProps as PunchRecord)}
-          datesSet={info => {
-            if (info.view.type !== view) setView(info.view.type)
-            setNavLabel(fmtNavLabel(info.start, info.end, info.view.type))
-          }}
-          slotMinTime="06:00:00"
-          slotMaxTime="22:00:00"
-          allDaySlot={false}
-          nowIndicator
-          dayHeaderFormat={view === 'timeGridWeek' ? { weekday: 'short', day: 'numeric' } : undefined}
-          eventContent={arg => {
-            if (view !== 'dayGridMonth') return true
-            const p = arg.event.extendedProps as PunchRecord
-            return (
-              <div style={{ padding: '2px 4px', fontSize: 11, lineHeight: 1.4 }}>
-                {p.first_in  && <div style={{ color: '#fff', fontWeight: 700 }}>{p.first_in}</div>}
-                {p.last_out  && <div style={{ color: 'rgba(255,255,255,0.9)' }}>{p.last_out}</div>}
-                {p.first_in && !p.last_out && <div style={{ color: 'rgba(255,255,255,0.75)', fontStyle: 'italic' }}>no out</div>}
-                {!p.first_in && <div style={{ color: 'rgba(255,255,255,0.85)', fontStyle: 'italic' }}>Absent</div>}
-              </div>
-            )
-          }}
-        />
-      </div>
+          </div>
 
-      {/* Empty state */}
-      {!loading && punchData.length === 0 && (
-        <div className="text-center py-12 text-slate-400">
-          <Calendar className="w-9 h-9 mx-auto mb-3 opacity-30" />
-          <p className="text-sm text-slate-500">No records for {navLabel || month}</p>
-          <p className="text-xs text-slate-400 mt-1">Use Sync Attendance on the employee list first.</p>
+          {rangeData.length > 0 && (
+            <div className="bg-white rounded-xl border border-slate-100 overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm border-collapse">
+                  <thead>
+                    <tr>
+                      {['Date', 'First IN', 'Last OUT', 'Punches', 'Hours', 'Status'].map(h => (
+                        <th key={h} className="bg-slate-50 text-slate-400 font-semibold px-4 py-2.5 text-left border-b border-slate-100 uppercase tracking-wider whitespace-nowrap">{h}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rangeData.map((p, i) => (
+                      <tr key={p.date} className={`hover:bg-slate-50 transition-colors ${i % 2 === 0 ? '' : 'bg-slate-50/30'}`}>
+                        <td className="px-4 py-2.5 border-b border-slate-50 text-slate-600 font-medium whitespace-nowrap">{toDDMMYYYY(p.date)}</td>
+                        <td className="px-4 py-2.5 border-b border-slate-50 whitespace-nowrap">
+                          {p.first_in ? <span className="inline-flex items-center gap-1 font-bold text-emerald-600"><LogIn className="w-3 h-3" />{p.first_in}</span> : <span className="text-slate-300">--</span>}
+                        </td>
+                        <td className="px-4 py-2.5 border-b border-slate-50 whitespace-nowrap">
+                          {p.last_out ? <span className="inline-flex items-center gap-1 font-bold text-red-500"><LogOut className="w-3 h-3" />{p.last_out}</span> : <span className="text-slate-300">--</span>}
+                        </td>
+                        <td className="px-4 py-2.5 border-b border-slate-50 text-slate-400">{p.times.length}</td>
+                        <td className="px-4 py-2.5 border-b border-slate-50 font-bold text-slate-700 tabular-nums">{fmtMin(p.total_minutes)}</td>
+                        <td className="px-4 py-2.5 border-b border-slate-50">
+                          <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-bold ${p.is_present ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-600'}`}>
+                            {p.is_present ? <CheckCircle2 className="w-2.5 h-2.5" /> : <XCircle className="w-2.5 h-2.5" />}
+                            {p.is_present ? 'Present' : 'Absent'}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {!rangeLoading && rangeFrom && rangeTo && rangeData.length === 0 && (
+            <div className="text-center py-12 text-slate-400">
+              <Calendar className="w-9 h-9 mx-auto mb-3 opacity-30" />
+              <p className="text-sm">No records for the selected range.</p>
+            </div>
+          )}
         </div>
-      )}
+      ) : (<>
+        {/* Legend */}
+        <div className="flex items-center gap-3 flex-wrap">
+          {[
+            { color: '#22c55e', label: 'Present' },
+            { color: '#ef4444', label: 'Absent'  },
+            { color: '#f59e0b', label: 'Partial' },
+          ].map(item => (
+            <span key={item.label} className="flex items-center gap-1.5 text-xs text-slate-400 font-medium">
+              <span className="w-2 h-2 rounded-full inline-block" style={{ backgroundColor: item.color }} />
+              {item.label}
+            </span>
+          ))}
+        </div>
+
+        {/* Calendar */}
+        <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+          <FullCalendar
+            ref={calRef}
+            plugins={[dayGridPlugin, timeGridPlugin]}
+            initialView="dayGridMonth"
+            initialDate={month + '-01'}
+            events={buildEvents(punchData, view)}
+            headerToolbar={false}
+            fixedWeekCount={false}
+            height={view === 'timeGridDay' ? 540 : view === 'timeGridWeek' ? 600 : 'auto'}
+            dayCellContent={arg => (
+              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', padding: '2px 4px' }}>
+                <span style={{ fontSize: 13, fontWeight: 600, color: arg.isToday ? THEME.primary : undefined }}>{arg.dayNumberText}</span>
+                {arg.isToday && (
+                  <span style={{ fontSize: 9, fontWeight: 700, color: '#fff', background: THEME.primary, borderRadius: 3, padding: '1px 4px', marginTop: 2, letterSpacing: '0.04em' }}>TODAY</span>
+                )}
+              </div>
+            )}
+            eventClick={info => setSelDay(info.event.extendedProps as PunchRecord)}
+            datesSet={info => {
+              if (info.view.type !== view) setView(info.view.type)
+              setNavLabel(fmtNavLabel(info.start, info.end, info.view.type))
+            }}
+            slotMinTime="06:00:00"
+            slotMaxTime="22:00:00"
+            allDaySlot={false}
+            nowIndicator
+            dayHeaderFormat={view === 'timeGridWeek' ? { weekday: 'short', day: 'numeric' } : undefined}
+            eventContent={arg => {
+              if (view !== 'dayGridMonth') return true
+              const p = arg.event.extendedProps as PunchRecord
+              return (
+                <div style={{ padding: '2px 4px', fontSize: 11, lineHeight: 1.4 }}>
+                  {p.first_in  && <div style={{ color: '#fff', fontWeight: 700 }}>{p.first_in}</div>}
+                  {p.last_out  && <div style={{ color: 'rgba(255,255,255,0.9)' }}>{p.last_out}</div>}
+                  {p.first_in && !p.last_out && <div style={{ color: 'rgba(255,255,255,0.75)', fontStyle: 'italic' }}>no out</div>}
+                  {!p.first_in && <div style={{ color: 'rgba(255,255,255,0.85)', fontStyle: 'italic' }}>Absent</div>}
+                  {p.total_minutes > 0 && (
+                    <div style={{ color: 'rgba(255,255,255,0.95)', fontWeight: 800, fontSize: 10, marginTop: 1, letterSpacing: '0.02em' }}>
+                      ⏱ {fmtMin(p.total_minutes)}
+                    </div>
+                  )}
+                </div>
+              )
+            }}
+          />
+        </div>
+
+        {/* Empty state */}
+        {!loading && punchData.length === 0 && (
+          <div className="text-center py-12 text-slate-400">
+            <Calendar className="w-9 h-9 mx-auto mb-3 opacity-30" />
+            <p className="text-sm text-slate-500">No records for {navLabel || month}</p>
+            <p className="text-xs text-slate-400 mt-1">Use Sync Attendance on the employee list first.</p>
+          </div>
+        )}
+      </>)}
 
       <DayModal day={selDay} onClose={() => setSelDay(null)} />
     </div>
@@ -371,64 +656,90 @@ function AttendanceTab({ punchData, month, onMonthChange, loading }: AttendanceT
 
 /* ── AnalysisTab ─────────────────────────────────────────────────────────── */
 interface AnalysisTabProps {
-  punchData: PunchRecord[]
   month: string
   onMonthChange: (delta: number) => void
   loading: boolean
 }
 
-function AnalysisTab({ punchData, month, onMonthChange, loading }: AnalysisTabProps) {
+function AnalysisTab({ month, onMonthChange, loading }: AnalysisTabProps) {
   const [showPicker,   setShowPicker]   = useState(false)
   const [pickerYear,   setPickerYear]   = useState(parseInt(month.split('-')[0]))
-  const [chartView,    setChartView]    = useState<'month' | 'week' | 'day'>('month')
+  const [pickerStep,   setPickerStep]   = useState<'year' | 'year-sel' | 'month' | 'week' | 'day'>('month')
+  const [pickerMon,    setPickerMon]    = useState(0)
+  const [chartView,    setChartView]    = useState<'month' | 'week'>('month')
   const [navDate,      setNavDate]      = useState(month + '-01')   // week / day
   const [chartYear,    setChartYear]    = useState(parseInt(month.split('-')[0]))  // month (yearly) view
   const [yearlyData,   setYearlyData]   = useState<{ date: string; hours: number; color: string }[]>([])
   const [yearLoading,  setYearLoading]  = useState(false)
+  const [yearPunches,  setYearPunches]  = useState<PunchRecord[]>([])
+  const [weekData,     setWeekData]     = useState<PunchRecord[]>([])
+  const [weekLoading,  setWeekLoading]  = useState(false)
 
-  useEffect(() => { setNavDate(month + '-01') }, [month])
-
-  // fetch all 12 months when month-view (year overview) is active
+  // fetch all 12 months for year overview
   useEffect(() => {
     if (chartView !== 'month') return
     setYearLoading(true)
     const MONTH_SHORT = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']
     Promise.all(
       Array.from({ length: 12 }, (_, i) => {
-        const m = `${chartYear}-${String(i + 1).padStart(2, '0')}`
+        const m = `${String(i + 1).padStart(2, '0')}-${chartYear}`
         return fetch(`${BASE_URL}attendance/data/${EMPLOYEE_ID}?month=${m}`)
           .then(r => r.json())
           .then((d: { punches?: PunchRecord[] }) => {
-            const punches = d.punches || []
+            const punches = (d.punches || []).map(normalizeRecord)
             const totalMin = punches.reduce((s, p) => s + (p.total_minutes || 0), 0)
             const workDays = punches.filter(p => p.is_present).length
             return {
-              date:  MONTH_SHORT[i],
-              hours: +(totalMin / 60).toFixed(1),
-              color: workDays === 0 ? '#fca5a5'
-                   : totalMin >= workDays * 480 ? '#22c55e'
-                   : THEME.primaryMd,
+              chart: {
+                date:  MONTH_SHORT[i],
+                hours: +(totalMin / 60).toFixed(1),
+                color: workDays === 0 ? '#fca5a5'
+                     : totalMin >= workDays * 480 ? '#22c55e'
+                     : THEME.primaryMd,
+              },
+              punches,
             }
           })
-          .catch(() => ({ date: MONTH_SHORT[i], hours: 0, color: '#e2e8f0' }))
+          .catch(() => ({ chart: { date: MONTH_SHORT[i], hours: 0, color: '#e2e8f0' }, punches: [] as PunchRecord[] }))
       })
-    ).then(rows => { setYearlyData(rows); setYearLoading(false) })
+    ).then(results => {
+      setYearlyData(results.map(r => r.chart))
+      setYearPunches(results.flatMap(r => r.punches).sort((a, b) => a.date.localeCompare(b.date)))
+      setYearLoading(false)
+    })
   }, [chartView, chartYear])
 
+  // fetch week data for week/day chart views
   useEffect(() => {
-    const handler = () => setShowPicker(false)
+    if (chartView === 'month') return
+    const mon = mondayOf(navDate)
+    const { monthStr, weekNum } = weekInfoFromMonday(mon)
+    setWeekLoading(true)
+    fetch(`${BASE_URL}attendance/data/${EMPLOYEE_ID}?month=${monthStr}&week=${weekNum}`)
+      .then(r => r.json())
+      .then((d: { punches?: PunchRecord[] }) => {
+        setWeekData((d.punches || []).map(normalizeRecord))
+        setWeekLoading(false)
+      })
+      .catch(() => setWeekLoading(false))
+  }, [chartView, navDate])
+
+  useEffect(() => {
+    const handler = () => { setShowPicker(false); setPickerStep('month') }
     document.addEventListener('click', handler)
     return () => document.removeEventListener('click', handler)
   }, [])
 
-  const present = punchData.filter(p => p.is_present).length
-  const absent  = punchData.length - present
-  const total   = punchData.reduce((s, p) => s + (p.total_minutes || 0), 0)
+  // use year punches for month view (so stats/table match chart year), week data for week/day views
+  const activeData = chartView === 'month' ? yearPunches : weekData
+
+  const present = activeData.filter(p => p.is_present).length
+  const absent  = activeData.length - present
+  const total   = activeData.reduce((s, p) => s + (p.total_minutes || 0), 0)
   const avg     = present ? Math.round(total / present) : 0
-  const maxMin  = Math.max(...punchData.map(p => p.total_minutes || 0), 1)
 
   const todayDate = new Date()
-  const punchMap  = Object.fromEntries(punchData.map(p => [p.date, p]))
+  const punchMap  = Object.fromEntries(activeData.map(p => [p.date, p]))
 
   // ── helpers ────────────────────────────────────────────────────────────────
   const barColor = (p: PunchRecord | undefined, future = false) => {
@@ -456,7 +767,8 @@ function AnalysisTab({ punchData, month, onMonthChange, loading }: AnalysisTabPr
     chartData    = yearlyData
     chartBarWidth = 52
 
-  } else if (chartView === 'week') {
+  } else {
+    // week and day views — both show 7 days of the selected week
     const mon = mondayOf(navDate)
     chartData = Array.from({ length: 7 }, (_, i) => {
       const dateStr = addDays(mon, i)
@@ -466,25 +778,6 @@ function AnalysisTab({ punchData, month, onMonthChange, loading }: AnalysisTabPr
       return { date: label, hours: future ? 0 : (p ? +(p.total_minutes / 60).toFixed(2) : 0), color: barColor(p, future) }
     })
     chartBarWidth = 70
-
-  } else {
-    // day view — each punch session as one bar
-    const p = punchMap[navDate]
-    if (p) {
-      const times = p.times || []
-      for (let i = 0; i < times.length; i += 2) {
-        const t1 = times[i], t2 = times[i + 1]
-        if (t1 && t2) {
-          const [h1, m1] = t1.split(':').map(Number)
-          const [h2, m2] = t2.split(':').map(Number)
-          chartData.push({ date: `${t1}–${t2}`, hours: +((h2 * 60 + m2 - h1 * 60 - m1) / 60).toFixed(2), color: '#22c55e' })
-        } else if (t1) {
-          chartData.push({ date: `${t1}–?`, hours: 0, color: '#fca5a5' })
-        }
-      }
-    }
-    if (chartData.length === 0) chartData = [{ date: 'No records', hours: 0, color: '#e2e8f0' }]
-    chartBarWidth = 90
   }
 
   const chartMinWidth = Math.max(chartData.length * chartBarWidth + 60, 300)
@@ -492,99 +785,219 @@ function AnalysisTab({ punchData, month, onMonthChange, loading }: AnalysisTabPr
   // ── unified top nav label ──────────────────────────────────────────────────
   const topNavLabel = chartView === 'month'
     ? String(chartYear)
-    : chartView === 'week'
-      ? (() => {
-          const mon = mondayOf(navDate), sun = addDays(mon, 6)
-          return `${new Date(mon).toLocaleDateString('default',{month:'short',day:'numeric'})} – ${new Date(sun).toLocaleDateString('default',{month:'short',day:'numeric',year:'numeric'})}`
-        })()
-      : new Date(navDate).toLocaleDateString('default', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })
+    : (() => {
+        const mon = mondayOf(navDate), sun = addDays(mon, 6)
+        return `${new Date(mon).toLocaleDateString('default',{month:'short',day:'numeric'})} – ${new Date(sun).toLocaleDateString('default',{month:'short',day:'numeric',year:'numeric'})}`
+      })()
 
   const stepNav = (dir: 1 | -1) => {
     if (chartView === 'month') {
       setChartYear(y => y + dir)
-    } else if (chartView === 'week') {
-      const newMon = addDays(mondayOf(navDate), dir * 7)
-      setNavDate(newMon)
-      // if new week is in a different month, update the loaded data
-      const newMonth = newMon.slice(0, 7)
-      if (newMonth !== month) {
-        const [cy, cm] = month.split('-').map(Number)
-        const [ny, nm] = newMonth.split('-').map(Number)
-        onMonthChange((ny - cy) * 12 + (nm - cm))
-      }
     } else {
-      const newDay = addDays(navDate, dir)
-      setNavDate(newDay)
-      const newMonth = newDay.slice(0, 7)
-      if (newMonth !== month) {
-        const [cy, cm] = month.split('-').map(Number)
-        const [ny, nm] = newMonth.split('-').map(Number)
-        onMonthChange((ny - cy) * 12 + (nm - cm))
-      }
+      // week and day — both navigate by 7 days
+      setNavDate(addDays(mondayOf(navDate), dir * 7))
     }
   }
 
   const MONTH_NAMES = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']
-  const curMonthIdx = parseInt(month.split('-')[1]) - 1
 
-  const jumpTo = (y: number, m: number) => {
+  // ── picker helpers ────────────────────────────────────────────────────────
+  const getDaysInMonth    = (y: number, m: number) => new Date(y, m + 1, 0).getDate()
+  const getFirstDayOffset = (y: number, m: number) => { const d = new Date(y, m, 1).getDay(); return d === 0 ? 6 : d - 1 }
+  const todayISO          = localISO(new Date())
+
+  const changeMonth = (y: number, mIdx: number) => {
     const [cy, cm] = month.split('-').map(Number)
-    onMonthChange((y - cy) * 12 + (m + 1 - cm))
-    setShowPicker(false)
+    onMonthChange((y - cy) * 12 + (mIdx + 1 - cm))
+  }
+
+  const navToWeek = (weekStart: Date) => {
+    setNavDate(localISO(weekStart))
+    setShowPicker(false); setPickerStep('month')
+  }
+
+  const navToDay = (dateStr: string) => {
+    setNavDate(dateStr)
+    setShowPicker(false); setPickerStep('month')
+  }
+
+  const openPicker = (e: React.MouseEvent) => {
+    e.stopPropagation()
+    setPickerYear(chartView === 'month' ? chartYear : parseInt(navDate.slice(0, 4)))
+    setPickerMon(parseInt(navDate.slice(5, 7)) - 1)
+    setPickerStep(chartView === 'month' ? 'year' : 'month')
+    setShowPicker(v => !v)
   }
 
   const TopNav = () => (
-    <div className="flex items-center gap-1.5 mb-4">
-      <button onClick={() => stepNav(-1)} className="w-7 h-7 rounded-md border border-slate-200 bg-white flex items-center justify-center text-slate-500 hover:bg-slate-50 transition-colors cursor-pointer">
-        <ChevronLeft className="w-4 h-4" />
-      </button>
-
-      <div className="relative">
-        <button
-          onClick={e => {
-            e.stopPropagation()
-            if (chartView === 'month') return   // year nav has no picker
-            setPickerYear(parseInt(month.split('-')[0]))
-            setShowPicker(v => !v)
-          }}
-          className="text-base font-bold text-slate-800 min-w-[200px] text-center bg-transparent border-0 cursor-pointer hover:underline decoration-dotted underline-offset-2"
-          style={{ color: showPicker ? THEME.primary : undefined }}
-        >
-          {topNavLabel}
+    <div className="flex items-center justify-between flex-wrap gap-2 mb-4">
+      {/* Left: nav arrows + label */}
+      <div className="flex items-center gap-1.5">
+        <button onClick={() => stepNav(-1)} className="w-7 h-7 rounded-md border border-slate-200 bg-white flex items-center justify-center text-slate-500 hover:bg-slate-50 transition-colors cursor-pointer">
+          <ChevronLeft className="w-4 h-4" />
         </button>
 
-        {showPicker && chartView !== 'month' && (
-          <div onClick={e => e.stopPropagation()} className="absolute left-1/2 z-50 bg-white border border-slate-200 rounded-xl shadow-xl p-3 w-52" style={{ transform: 'translateX(-50%)', top: '2rem' }}>
-            <div className="flex items-center justify-between mb-2 px-1">
-              <button onClick={() => setPickerYear(y => y - 1)} className="w-6 h-6 rounded flex items-center justify-center hover:bg-slate-100 border-0 bg-transparent cursor-pointer text-slate-500"><ChevronLeft className="w-3.5 h-3.5" /></button>
-              <span className="text-sm font-bold text-slate-700">{pickerYear}</span>
-              <button onClick={() => setPickerYear(y => y + 1)} className="w-6 h-6 rounded flex items-center justify-center hover:bg-slate-100 border-0 bg-transparent cursor-pointer text-slate-500"><ChevronRight className="w-3.5 h-3.5" /></button>
+        <div className="relative">
+          <button
+            onClick={openPicker}
+            className="text-base font-bold text-slate-800 min-w-[160px] text-center bg-transparent border-0 cursor-pointer hover:underline decoration-dotted underline-offset-2"
+            style={{ color: showPicker ? THEME.primary : undefined }}
+          >
+            {topNavLabel}
+          </button>
+
+          {showPicker && (
+            <div onClick={e => e.stopPropagation()} className="absolute left-1/2 z-50 bg-white border border-slate-200 rounded-xl shadow-xl p-3" style={{ transform: 'translateX(-50%)', top: '2rem', width: pickerStep === 'day' ? '15rem' : '13rem' }}>
+
+              {/* ── Year grid (for month/yearly chart view) ── */}
+              {pickerStep === 'year' && (() => {
+                const base = Math.floor(pickerYear / 10) * 10
+                return (<>
+                  <div className="flex items-center justify-between mb-2 px-1">
+                    <button onClick={() => setPickerYear(y => y - 10)} className="w-6 h-6 rounded flex items-center justify-center hover:bg-slate-100 border-0 bg-transparent cursor-pointer text-slate-500"><ChevronLeft className="w-3.5 h-3.5" /></button>
+                    <span className="text-sm font-bold text-slate-700">{base} – {base + 9}</span>
+                    <button onClick={() => setPickerYear(y => y + 10)} className="w-6 h-6 rounded flex items-center justify-center hover:bg-slate-100 border-0 bg-transparent cursor-pointer text-slate-500"><ChevronRight className="w-3.5 h-3.5" /></button>
+                  </div>
+                  <div className="grid grid-cols-4 gap-1">
+                    {Array.from({ length: 10 }, (_, i) => base + i).map(y => {
+                      const isActive = y === chartYear
+                      return (
+                        <button key={y}
+                          onClick={() => { setChartYear(y); setShowPicker(false); setPickerStep('month') }}
+                          className="text-xs font-semibold py-1.5 rounded-lg border-0 cursor-pointer transition-colors"
+                          style={isActive ? { backgroundColor: THEME.primary, color: '#fff' } : { backgroundColor: 'transparent', color: '#475569' }}
+                          onMouseEnter={e => { if (!isActive) (e.currentTarget as HTMLElement).style.backgroundColor = '#f1f5f9' }}
+                          onMouseLeave={e => { if (!isActive) (e.currentTarget as HTMLElement).style.backgroundColor = 'transparent' }}
+                        >{y}</button>
+                      )
+                    })}
+                  </div>
+                </>)
+              })()}
+
+              {/* ── Year selector (from month step) ── */}
+              {pickerStep === 'year-sel' && (() => {
+                const base = Math.floor(pickerYear / 10) * 10
+                return (<>
+                  <div className="flex items-center justify-between mb-2 px-1">
+                    <button onClick={() => setPickerYear(y => y - 10)} className="w-6 h-6 rounded flex items-center justify-center hover:bg-slate-100 border-0 bg-transparent cursor-pointer text-slate-500"><ChevronLeft className="w-3.5 h-3.5" /></button>
+                    <span className="text-sm font-bold text-slate-700">{base} – {base + 9}</span>
+                    <button onClick={() => setPickerYear(y => y + 10)} className="w-6 h-6 rounded flex items-center justify-center hover:bg-slate-100 border-0 bg-transparent cursor-pointer text-slate-500"><ChevronRight className="w-3.5 h-3.5" /></button>
+                  </div>
+                  <div className="grid grid-cols-4 gap-1">
+                    {Array.from({ length: 10 }, (_, i) => base + i).map(y => {
+                      const isActive = y === parseInt(month.split('-')[0])
+                      return (
+                        <button key={y}
+                          onClick={() => { setPickerYear(y); setPickerStep('month') }}
+                          className="text-xs font-semibold py-1.5 rounded-lg border-0 cursor-pointer transition-colors"
+                          style={isActive ? { backgroundColor: THEME.primary, color: '#fff' } : { backgroundColor: 'transparent', color: '#475569' }}
+                          onMouseEnter={e => { if (!isActive) (e.currentTarget as HTMLElement).style.backgroundColor = '#f1f5f9' }}
+                          onMouseLeave={e => { if (!isActive) (e.currentTarget as HTMLElement).style.backgroundColor = 'transparent' }}
+                        >{y}</button>
+                      )
+                    })}
+                  </div>
+                </>)
+              })()}
+
+              {/* ── Month grid (step 1 for week/day views) ── */}
+              {pickerStep === 'month' && (<>
+                <div className="flex items-center justify-between mb-2 px-1">
+                  <button onClick={() => setPickerYear(y => y - 1)} className="w-6 h-6 rounded flex items-center justify-center hover:bg-slate-100 border-0 bg-transparent cursor-pointer text-slate-500"><ChevronLeft className="w-3.5 h-3.5" /></button>
+                  <button onClick={() => setPickerStep('year-sel')} className="text-sm font-bold border-0 bg-transparent cursor-pointer hover:underline decoration-dotted" style={{ color: THEME.primary }}>{pickerYear}</button>
+                  <button onClick={() => setPickerYear(y => y + 1)} className="w-6 h-6 rounded flex items-center justify-center hover:bg-slate-100 border-0 bg-transparent cursor-pointer text-slate-500"><ChevronRight className="w-3.5 h-3.5" /></button>
+                </div>
+                <div className="grid grid-cols-3 gap-1">
+                  {MONTH_NAMES.map((mn, i) => {
+                    const isActive = pickerYear === parseInt(navDate.slice(0, 4)) && i === parseInt(navDate.slice(5, 7)) - 1
+                    return (
+                      <button key={mn}
+                        onClick={() => { setPickerMon(i); setPickerStep('week') }}
+                        className="text-xs font-semibold py-1.5 rounded-lg border-0 cursor-pointer transition-colors"
+                        style={isActive ? { backgroundColor: THEME.primary, color: '#fff' } : { backgroundColor: 'transparent', color: '#475569' }}
+                        onMouseEnter={e => { if (!isActive) (e.currentTarget as HTMLElement).style.backgroundColor = '#f1f5f9' }}
+                        onMouseLeave={e => { if (!isActive) (e.currentTarget as HTMLElement).style.backgroundColor = 'transparent' }}
+                      >{mn}</button>
+                    )
+                  })}
+                </div>
+              </>)}
+
+              {/* ── Week list (step 2 for week view) ── */}
+              {pickerStep === 'week' && (<>
+                <div className="flex items-center gap-1 mb-2">
+                  <button onClick={() => setPickerStep('month')} className="w-6 h-6 rounded flex items-center justify-center hover:bg-slate-100 border-0 bg-transparent cursor-pointer text-slate-500"><ChevronLeft className="w-3.5 h-3.5" /></button>
+                  <span className="text-sm font-bold text-slate-700 flex-1 text-center">{MONTH_NAMES[pickerMon]} {pickerYear}</span>
+                </div>
+                <div className="space-y-0.5">
+                  {weeksInMonth(pickerYear, pickerMon).map((wk, idx) => {
+                    const label = `${MONTH_NAMES[wk.start.getMonth()]} ${wk.start.getDate()} – ${MONTH_NAMES[wk.end.getMonth()]} ${wk.end.getDate()}`
+                    return (
+                      <button key={idx} onClick={() => navToWeek(wk.start)}
+                        className="w-full text-left text-xs font-semibold px-2.5 py-2 rounded-lg hover:bg-slate-100 border-0 bg-transparent cursor-pointer text-slate-600 flex items-center gap-2"
+                      >
+                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded" style={{ backgroundColor: THEME.primaryBg, color: THEME.primary }}>W{idx + 1}</span>
+                        {label}
+                      </button>
+                    )
+                  })}
+                </div>
+              </>)}
+
+              {/* ── Day calendar (step 2 for day view) ── */}
+              {pickerStep === 'day' && (<>
+                <div className="flex items-center gap-1 mb-2">
+                  <button onClick={() => setPickerStep('month')} className="w-6 h-6 rounded flex items-center justify-center hover:bg-slate-100 border-0 bg-transparent cursor-pointer text-slate-500"><ChevronLeft className="w-3.5 h-3.5" /></button>
+                  <span className="text-sm font-bold text-slate-700 flex-1 text-center">{MONTH_NAMES[pickerMon]} {pickerYear}</span>
+                </div>
+                <div className="grid grid-cols-7 gap-0.5 text-center">
+                  {['M','T','W','T','F','S','S'].map((d, i) => (
+                    <div key={i} className="text-[10px] text-slate-400 font-bold py-0.5">{d}</div>
+                  ))}
+                  {Array.from({ length: getFirstDayOffset(pickerYear, pickerMon) }).map((_, i) => <div key={`e${i}`} />)}
+                  {Array.from({ length: getDaysInMonth(pickerYear, pickerMon) }, (_, i) => i + 1).map(day => {
+                    const dateStr = `${pickerYear}-${String(pickerMon + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+                    const isToday = dateStr === todayISO
+                    return (
+                      <button key={day} onClick={() => navToDay(dateStr)}
+                        className="text-xs font-semibold py-1 rounded border-0 cursor-pointer transition-colors"
+                        style={isToday ? { backgroundColor: THEME.primary, color: '#fff' } : { backgroundColor: 'transparent', color: '#475569' }}
+                        onMouseEnter={e => { if (!isToday) (e.currentTarget as HTMLElement).style.backgroundColor = '#f1f5f9' }}
+                        onMouseLeave={e => { if (!isToday) (e.currentTarget as HTMLElement).style.backgroundColor = 'transparent' }}
+                      >{day}</button>
+                    )
+                  })}
+                </div>
+              </>)}
+
             </div>
-            <div className="grid grid-cols-3 gap-1">
-              {MONTH_NAMES.map((mn, i) => {
-                const isActive = pickerYear === parseInt(month.split('-')[0]) && i === curMonthIdx
-                return (
-                  <button key={mn} onClick={() => jumpTo(pickerYear, i)}
-                    className="text-xs font-semibold py-1.5 rounded-lg border-0 cursor-pointer transition-colors"
-                    style={isActive ? { backgroundColor: THEME.primary, color: '#fff' } : { backgroundColor: 'transparent', color: '#475569' }}
-                    onMouseEnter={e => { if (!isActive) (e.currentTarget as HTMLElement).style.backgroundColor = '#f1f5f9' }}
-                    onMouseLeave={e => { if (!isActive) (e.currentTarget as HTMLElement).style.backgroundColor = 'transparent' }}
-                  >{mn}</button>
-                )
-              })}
-            </div>
-          </div>
-        )}
+          )}
+        </div>
+
+        <button onClick={() => stepNav(1)} className="w-7 h-7 rounded-md border border-slate-200 bg-white flex items-center justify-center text-slate-500 hover:bg-slate-50 transition-colors cursor-pointer">
+          <ChevronRight className="w-4 h-4" />
+        </button>
+        {(loading || yearLoading || weekLoading) && <Loader2 className="w-3.5 h-3.5 animate-spin ml-1" style={{ color: THEME.primary }} />}
       </div>
 
-      <button onClick={() => stepNav(1)} className="w-7 h-7 rounded-md border border-slate-200 bg-white flex items-center justify-center text-slate-500 hover:bg-slate-50 transition-colors cursor-pointer">
-        <ChevronRight className="w-4 h-4" />
-      </button>
-      {(loading || yearLoading) && <Loader2 className="w-3.5 h-3.5 animate-spin ml-1" style={{ color: THEME.primary }} />}
+      {/* Right: view toggle */}
+      <div className="flex rounded-lg border border-slate-200 overflow-hidden text-xs bg-white">
+        {(['week','month'] as const).map((v, i) => (
+          <button
+            key={v}
+            onClick={() => setChartView(v)}
+            className={`px-3 py-1.5 border-0 cursor-pointer font-semibold capitalize transition-colors ${i > 0 ? 'border-l border-slate-200' : ''}`}
+            style={chartView === v ? { backgroundColor: THEME.primary, color: '#fff' } : { backgroundColor: 'transparent', color: '#64748b' }}
+          >
+            {v.charAt(0).toUpperCase() + v.slice(1)}
+          </button>
+        ))}
+      </div>
     </div>
   )
 
-  if (punchData.length === 0) return (
+  if (activeData.length === 0 && !weekLoading && !yearLoading) return (
     <div>
       <TopNav />
       <div className="text-center py-16 text-slate-400">
@@ -594,7 +1007,7 @@ function AnalysisTab({ punchData, month, onMonthChange, loading }: AnalysisTabPr
     </div>
   )
 
-  const pct = punchData.length > 0 ? Math.round(present / punchData.length * 100) : 0
+  const pct = activeData.length > 0 ? Math.round(present / activeData.length * 100) : 0
 
   return (
     <div className="space-y-4">
@@ -626,55 +1039,22 @@ function AnalysisTab({ punchData, month, onMonthChange, loading }: AnalysisTabPr
         ))}
       </div>
 
-      {/* Attendance bar */}
-      <div className="bg-white rounded-xl border border-slate-100 px-4 py-3">
-        <div className="flex items-center justify-between mb-2">
-          <span className="text-sm font-semibold text-slate-500">Attendance Rate</span>
-          <span className="text-sm font-bold text-slate-700">{pct}%</span>
-        </div>
-        <div className="h-2 bg-slate-100 rounded-full overflow-hidden">
-          <div
-            className="h-full rounded-full transition-all duration-700"
-            style={{
-              width: `${pct}%`,
-              background: pct >= 90 ? '#22c55e' : pct >= 70 ? THEME.primaryMd : '#f59e0b',
-            }}
-          />
-        </div>
-        <div className="flex justify-between mt-1.5 text-[10px] text-slate-300 font-medium">
-          <span>0%</span><span>50%</span><span>100%</span>
-        </div>
-      </div>
-
       {/* Bar chart */}
       <div className="bg-white rounded-xl border border-slate-100 p-5">
 
-        {/* Header row: title + view toggle */}
+        {/* Header row: title + legend */}
         <div className="flex items-center justify-between mb-3 flex-wrap gap-2">
           <span className="text-sm font-bold text-slate-700">Hours</span>
-          <div className="flex items-center gap-2">
-            {/* Legend */}
-            <div className="flex gap-2 text-xs text-slate-400 mr-2">
+          {/* Legend — only for day/week views */}
+          {chartView !== 'month' && (
+            <div className="flex gap-2 text-xs text-slate-400">
               {([['#22c55e', '≥8h'], [THEME.primaryMd, '<8h'], ['#fca5a5', 'Absent']] as [string,string][]).map(([bg, lbl]) => (
                 <span key={lbl} className="flex items-center gap-1">
                   <span className="w-2 h-2 rounded-sm inline-block" style={{ background: bg }} />{lbl}
                 </span>
               ))}
             </div>
-            {/* Day / Week / Month toggle */}
-            <div className="flex rounded-lg border border-slate-200 overflow-hidden text-xs">
-              {(['day','week','month'] as const).map((v, i) => (
-                <button
-                  key={v}
-                  onClick={() => setChartView(v)}
-                  className={`px-3 py-1 border-0 cursor-pointer font-semibold capitalize transition-colors ${i > 0 ? 'border-l border-slate-200' : ''}`}
-                  style={chartView === v ? { backgroundColor: THEME.primary, color: '#fff' } : { backgroundColor: 'transparent', color: '#64748b' }}
-                >
-                  {v.charAt(0).toUpperCase() + v.slice(1)}
-                </button>
-              ))}
-            </div>
-          </div>
+          )}
         </div>
 
 
@@ -702,44 +1082,12 @@ function AnalysisTab({ punchData, month, onMonthChange, loading }: AnalysisTabPr
         </div>
       </div>
 
-      {/* Heatmap */}
-      <div className="bg-white rounded-xl border border-slate-100 p-5">
-        <div className="flex items-center justify-between mb-4">
-          <span className="text-sm font-bold text-slate-700">Heatmap</span>
-          <div className="flex items-center gap-1.5 text-xs text-slate-400">
-            <span>Less</span>
-            {['rgba(255,74,0,.1)', 'rgba(255,74,0,.35)', 'rgba(255,74,0,.6)', 'rgba(255,74,0,.85)'].map(c => (
-              <span key={c} className="w-3 h-3 rounded-sm inline-block" style={{ background: c }} />
-            ))}
-            <span>More</span>
-          </div>
-        </div>
-        <div className="flex flex-wrap gap-1.5">
-          {punchData.map(p => {
-            const ratio = (p.total_minutes || 0) / maxMin
-            const bg    = p.is_present ? `rgba(255,74,0,${(0.1 + ratio * 0.9).toFixed(2)})` : 'rgba(239,68,68,.08)'
-            const textC = p.is_present ? (ratio > 0.5 ? '#7a1e00' : '#b33300') : '#b91c1c'
-            return (
-              <div
-                key={p.date}
-                title={`${p.date}: ${fmtMin(p.total_minutes)}`}
-                className="w-12 h-12 rounded-lg flex flex-col items-center justify-center cursor-default border border-black/[.04] hover:scale-110 hover:shadow-sm transition-all"
-                style={{ background: bg }}
-              >
-                <span className="text-xs font-bold tabular-nums" style={{ color: textC }}>{p.date.slice(8)}</span>
-                <span className="text-[10px]" style={{ color: textC, opacity: 0.7 }}>
-                  {p.total_minutes ? `${+(p.total_minutes / 60).toFixed(1)}h` : '–'}
-                </span>
-              </div>
-            )
-          })}
-        </div>
-      </div>
-
       {/* Summary table */}
       <div className="bg-white rounded-xl border border-slate-100 overflow-hidden">
         <div className="px-5 py-3.5 border-b border-slate-100">
-          <span className="text-sm font-bold text-slate-700">Monthly Summary</span>
+          <span className="text-sm font-bold text-slate-700">
+            {chartView === 'month' ? 'Monthly Summary' : chartView === 'week' ? 'Weekly Summary' : 'Daily Summary'}
+          </span>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-sm border-collapse">
@@ -751,9 +1099,9 @@ function AnalysisTab({ punchData, month, onMonthChange, loading }: AnalysisTabPr
               </tr>
             </thead>
             <tbody>
-              {punchData.map((p, i) => (
+              {activeData.map((p, i) => (
                 <tr key={p.date} className={`hover:bg-slate-50 transition-colors ${i % 2 === 0 ? '' : 'bg-slate-50/30'}`}>
-                  <td className="px-4 py-2.5 border-b border-slate-50 text-slate-600 font-medium whitespace-nowrap">{p.date}</td>
+                  <td className="px-4 py-2.5 border-b border-slate-50 text-slate-600 font-medium whitespace-nowrap">{toDDMMYYYY(p.date)}</td>
                   <td className="px-4 py-2.5 border-b border-slate-50 whitespace-nowrap">
                     {p.first_in
                       ? <span className="inline-flex items-center gap-1 font-bold text-emerald-600"><LogIn className="w-3 h-3" />{p.first_in}</span>
@@ -794,9 +1142,9 @@ export default function EmployeeActivity() {
 
   const fetchData = useCallback((m: string) => {
     setLoading(true)
-    fetch(`${BASE_URL}attendance/data/${EMPLOYEE_ID}?month=${m}`)
+    fetch(`${BASE_URL}attendance/data/${EMPLOYEE_ID}?month=${toMMYYYY(m)}`)
       .then(r => r.json())
-      .then(d => { setData(d.punches || []); setLoading(false) })
+      .then(d => { setData((d.punches || []).map(normalizeRecord)); setLoading(false) })
       .catch(() => setLoading(false))
   }, [])
 
@@ -863,7 +1211,7 @@ export default function EmployeeActivity() {
       {/* ── Content ──────────────────────────────────────────────────── */}
       {tab === 'attendance'
         ? <AttendanceTab punchData={data} month={month} onMonthChange={changeMonth} loading={loading} />
-        : <AnalysisTab   punchData={data} month={month} onMonthChange={changeMonth} loading={loading} />
+        : <AnalysisTab   month={month} onMonthChange={changeMonth} loading={loading} />
       }
     </div>
   )
