@@ -8,12 +8,18 @@
       "Bash(cp \"d:/Xampp/htdocs/ERP/swastik-ecommerce-emp/dist/assets/index-2qR0wGac.js\" \"d:/Xampp/htdocs/ERP/public_html/swastik-ecommerce/assets/\")",
       "Bash(cp \"d:/Xampp/htdocs/ERP/swastik-ecommerce-emp/dist/assets/index-Bj4z6tnw.css\" \"d:/Xampp/htdocs/ERP/public_html/swastik-ecommerce/assets/\")",
       "Bash(rm \"d:/Xampp/htdocs/ERP/public_html/swastik-ecommerce/assets/index-CAaZw2Eo.js\" \"d:/Xampp/htdocs/ERP/public_html/swastik-ecommerce/assets/index-D0ZjTcyp.css\")",
-      "Bash(find d:XampphtdocsERPpublic_htmlapplicationviewsmaster -name *header* -o -name *layout* -o -name *footer*)"
+      "Bash(find d:XampphtdocsERPpublic_htmlapplicationviewsmaster -name *header* -o -name *layout* -o -name *footer*)",
+      "Read(//e/Web Designs/Warx/Yokesh/swastik/swastik-product-upload/**)",
+      "Bash(find E: -name *product-upload* -type d)",
+      "Bash(find '/e/Web Designs/Warx/Yokesh/swastik/swastik-product-upload/src' -type f -name *.tsx -o -name *.jsx)",
+      "Bash(curl -s \"http://localhost/ERP/public_html/master/get_form_options\")",
+      "Bash(php -r \":*)"
     ],
     "additionalDirectories": [
       "d:\\Xampp\\htdocs\\ERP\\public_html\\application\\views\\master",
       "d:\\Xampp\\htdocs\\ERP\\public_html\\swastik-ecommerce\\assets",
-      "D:\\Xampp\\htdocs\\ERP\\public_html\\swastik-ecommerce"
+      "D:\\Xampp\\htdocs\\ERP\\public_html\\swastik-ecommerce",
+      "D:\\Xampp\\htdocs\\ERP\\public_html\\application\\controllers"
     ]
   }
 }

@@ -1,11 +1,9 @@
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import { ChevronDown, ChevronUp, X } from "lucide-react";
 import MasterDataTable, { ColDef } from "@/components/MasterDataTable";
 import { ERPLayout } from "@/components/ERPLayout";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { Home } from "lucide-react";
-
-
 import { ERP_BASE as BASE } from "@/lib/erpBase";
 
 /* ── Column definitions ─────────────────────────────────────────────────── */
@@ -29,68 +27,72 @@ const COLS: ColDef[] = [
   { title: "Options",               data: 16, orderable: false, searchable: false, isOptions: true },
 ];
 
-/* ── Filter select ──────────────────────────────────────────────────────── */
-function FilterSelect({
-  label,
-  value,
-  onChange,
-  options,
-  placeholder,
-}: {
-  label: string;
-  value: string;
-  onChange: (v: string) => void;
-  options: { value: string; label: string }[];
-  placeholder: string;
-}) {
-  return (
-    <div>
-      <label className="block text-xs font-semibold text-slate-600 mb-1">{label}</label>
-      <select
-        value={value}
-        onChange={e => onChange(e.target.value)}
-        className="w-full border border-slate-200 rounded-md px-3 py-2 text-sm text-slate-700 bg-white focus:outline-none focus:ring-2 focus:ring-orange-300 focus:border-orange-400"
-      >
-        <option value="">{placeholder}</option>
-        {options.map(o => (
-          <option key={o.value} value={o.value}>{o.label}</option>
-        ))}
-      </select>
-    </div>
-  );
-}
+/* ── Types ──────────────────────────────────────────────────────────────── */
+type Opt = { value: string; label: string };
 
-/* ── Active filter badge ────────────────────────────────────────────────── */
 type Filters = {
   category: string; group: string; model: string; brand: string;
   supplier: string; collection: string; primary_rack: string;
   sub_rack: string; bin_number: string;
-  show_deactivated: string; multiple_product_bins: string; products_in_multiple_bins: string;
+  show_deactivated: string; multiple_product_bins: string;
+  products_in_multiple_bins: string; show_empty_bins: string;
 };
 
 const EMPTY_FILTERS: Filters = {
   category: "", group: "", model: "", brand: "",
   supplier: "", collection: "", primary_rack: "",
   sub_rack: "", bin_number: "",
-  show_deactivated: "", multiple_product_bins: "", products_in_multiple_bins: "",
+  show_deactivated: "", multiple_product_bins: "",
+  products_in_multiple_bins: "", show_empty_bins: "",
 };
 
 /* ── ProductItemView ────────────────────────────────────────────────────── */
 export default function ProductItemView() {
+  const navigate = useNavigate();
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [draft, setDraft]             = useState<Filters>(EMPTY_FILTERS);
   const [applied, setApplied]         = useState<Filters>(EMPTY_FILTERS);
 
-  /* cascade: groups by category */
-  const [groups, setGroups]     = useState<{ value: string; label: string }[]>([]);
-  const [models, setModels]     = useState<{ value: string; label: string }[]>([]);
-  const [subRacks, setSubRacks] = useState<{ value: string; label: string }[]>([]);
-  const [bins, setBins]         = useState<{ value: string; label: string }[]>([]);
+  /* ── Static options loaded once from API ── */
+  const [categories,   setCategories]   = useState<Opt[]>([]);
+  const [brands,       setBrands]       = useState<Opt[]>([]);
+  const [suppliers,    setSuppliers]    = useState<Opt[]>([]);
+  const [collections,  setCollections]  = useState<Opt[]>([]);
+  const [primaryRacks, setPrimaryRacks] = useState<Opt[]>([]);
+
+  /* ── Cascading options ── */
+  const [groups,   setGroups]   = useState<Opt[]>([]);
+  const [models,   setModels]   = useState<Opt[]>([]);
+  const [subRacks, setSubRacks] = useState<Opt[]>([]);
+  const [bins,     setBins]     = useState<Opt[]>([]);
 
   const loadJson = useCallback(async (url: string) => {
     try { const r = await fetch(url); return await r.json(); } catch { return []; }
   }, []);
 
+  /* Load all static dropdown options once */
+  useEffect(() => {
+    fetch(`${BASE}master/get_form_options`)
+      .then(r => r.json())
+      .then((d: {
+        categories?: { id: string; name: string }[];
+        brands?:     { id: string; name: string }[];
+        suppliers?:  { id: string; name: string }[];
+        collections?:{ id: string; name: string }[];
+        primary_racks?:{ id: string; name: string }[];
+      }) => {
+        const toOpt = (arr?: { id: string; name: string }[]) =>
+          (arr || []).map(x => ({ value: x.id, label: x.name }));
+        setCategories(toOpt(d.categories));
+        setBrands(toOpt(d.brands));
+        setSuppliers(toOpt(d.suppliers));
+        setCollections(toOpt(d.collections));
+        setPrimaryRacks(toOpt(d.primary_racks));
+      })
+      .catch(() => {});
+  }, [BASE]);
+
+  /* Cascading: category → groups */
   useEffect(() => {
     if (draft.category) {
       loadJson(`${BASE}master/get_groups_by_category?category_id=${draft.category}`)
@@ -101,6 +103,7 @@ export default function ProductItemView() {
     }
   }, [draft.category, loadJson]);
 
+  /* Cascading: group → models */
   useEffect(() => {
     if (draft.group) {
       loadJson(`${BASE}master/get_models_by_group?group_id=${draft.group}`)
@@ -111,6 +114,7 @@ export default function ProductItemView() {
     }
   }, [draft.group, loadJson]);
 
+  /* Cascading: rack → subracks */
   useEffect(() => {
     if (draft.primary_rack) {
       loadJson(`${BASE}master/get_subracks_by_rack?rack_id=${draft.primary_rack}`)
@@ -121,6 +125,7 @@ export default function ProductItemView() {
     }
   }, [draft.primary_rack, loadJson]);
 
+  /* Cascading: subrack → bins */
   useEffect(() => {
     if (draft.sub_rack) {
       loadJson(`${BASE}master/get_bins_by_subrack?subrack_id=${draft.sub_rack}`)
@@ -140,6 +145,47 @@ export default function ProductItemView() {
   const extraParams: Record<string, string> = {};
   Object.entries(applied).forEach(([k, v]) => { if (v) extraParams[k] = v; });
 
+  /* Handle Edit action → React route */
+  const handleAction = (href: string, type: "edit" | "delete" | "image") => {
+    if (type === "edit") {
+      // match both PHP formats: editProductitem/123 or product_item_edit/123
+      const match = href.match(/(?:editProductitem|product_item_edit)\/(\d+)/i);
+      if (match) {
+        navigate(`/master/product_item_edit/${match[1]}`);
+        return;
+      }
+    }
+    // fallback: navigate parent frame
+    if (window.top && window.top !== window) {
+      window.top.location.href = href;
+    } else {
+      window.location.href = href;
+    }
+  };
+
+  /* ── Filter row definitions ── */
+  const filterDefs = [
+    { label: "Category",     key: "category",     opts: categories,   clear: ["group", "model"] },
+    { label: "Group",        key: "group",        opts: groups,       clear: ["model"] },
+    { label: "Model",        key: "model",        opts: models,       clear: [] },
+    { label: "Brand",        key: "brand",        opts: brands,       clear: [] },
+    { label: "Supplier",     key: "supplier",     opts: suppliers,    clear: [] },
+    { label: "Collection",   key: "collection",   opts: collections,  clear: [] },
+    { label: "Primary Rack", key: "primary_rack", opts: primaryRacks, clear: ["sub_rack", "bin_number"] },
+    { label: "Sub Rack",     key: "sub_rack",     opts: subRacks,     clear: ["bin_number"] },
+    { label: "Bin No.",      key: "bin_number",   opts: bins,         clear: [] },
+  ] as const;
+
+  const checkboxDefs = [
+    { key: "show_deactivated",          label: "Deactivated" },
+    { key: "multiple_product_bins",     label: "Multi-product bins" },
+    { key: "products_in_multiple_bins", label: "Multi-bin products" },
+    { key: "show_empty_bins",           label: "Show empty bins" },
+  ] as const;
+
+  /* ref for closing filter panel on outside click */
+  const filterPanelRef = useRef<HTMLDivElement>(null);
+
   return (
     <ERPLayout>
       {/* Title + breadcrumb */}
@@ -152,7 +198,7 @@ export default function ProductItemView() {
       </nav>
 
       {/* ── Filter bar ── */}
-      <div className="mb-4">
+      <div className="mb-4" ref={filterPanelRef}>
         <button
           onClick={() => setFiltersOpen(o => !o)}
           className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-600 bg-white border border-slate-200 rounded-md hover:bg-slate-50 transition-colors cursor-pointer"
@@ -165,22 +211,14 @@ export default function ProductItemView() {
         </button>
 
         {filtersOpen && (
-          <div className="mt-2 bg-white border border-slate-200 rounded-lg px-4 py-3">
-            {/* Row 1: main selects */}
+          <div className="mt-2 bg-white border border-slate-200 rounded-lg px-4 py-3 shadow-sm">
+            {/* Dropdowns */}
             <div className="flex flex-wrap gap-2 items-end">
-              {[
-                { label: "Category",      key: "category",     opts: groups,   clear: ["group","model"] },
-                { label: "Group",         key: "group",        opts: groups,   clear: ["model"] },
-                { label: "Model",         key: "model",        opts: models,   clear: [] },
-                { label: "Brand",         key: "brand",        opts: [],       clear: [] },
-                { label: "Primary Rack",  key: "primary_rack", opts: [],       clear: ["sub_rack","bin_number"] },
-                { label: "Sub Rack",      key: "sub_rack",     opts: subRacks, clear: ["bin_number"] },
-                { label: "Bin No.",       key: "bin_number",   opts: bins,     clear: [] },
-              ].map(f => (
+              {filterDefs.map(f => (
                 <div key={f.key} className="flex flex-col gap-0.5">
                   <label className="text-[10px] font-semibold text-slate-500 uppercase tracking-wide">{f.label}</label>
                   <select
-                    value={draft[f.key as keyof Filters]}
+                    value={draft[f.key]}
                     onChange={e => {
                       const cleared = Object.fromEntries(f.clear.map(k => [k, ""]));
                       setDraft(d => ({ ...d, [f.key]: e.target.value, ...cleared }));
@@ -188,22 +226,18 @@ export default function ProductItemView() {
                     className="border border-slate-200 rounded px-2 py-1 text-xs text-slate-700 bg-white focus:outline-none focus:ring-1 focus:ring-orange-300 min-w-[120px]"
                   >
                     <option value="">All</option>
-                    {f.opts.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+                    {f.opts.map((o: Opt) => <option key={o.value} value={o.value}>{o.label}</option>)}
                   </select>
                 </div>
               ))}
 
               {/* Checkboxes inline */}
               <div className="flex items-center gap-3 pb-0.5 ml-1">
-                {[
-                  { key: "show_deactivated",          label: "Deactivated" },
-                  { key: "multiple_product_bins",     label: "Multi-product bins" },
-                  { key: "products_in_multiple_bins", label: "Multi-bin products" },
-                ].map(cb => (
+                {checkboxDefs.map(cb => (
                   <label key={cb.key} className="flex items-center gap-1 cursor-pointer select-none text-xs text-slate-600 whitespace-nowrap">
                     <input
                       type="checkbox"
-                      checked={draft[cb.key as keyof Filters] === "1"}
+                      checked={draft[cb.key] === "1"}
                       onChange={e => setDraft(f => ({ ...f, [cb.key]: e.target.checked ? "1" : "" }))}
                       className="accent-orange-500"
                     />
@@ -249,6 +283,7 @@ export default function ProductItemView() {
             columns={COLS}
             extraParams={extraParams}
             title="products"
+            onAction={handleAction}
           />
         </div>
       </div>

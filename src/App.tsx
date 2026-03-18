@@ -19,6 +19,7 @@ import LegacyProductItemView from "@/pages/LegacyProductItemView";
 
 /* ── Master pages ── */
 import ProductItemView      from "@/pages/master/ProductItemView";
+import ProductItemEdit      from "@/pages/master/ProductItemEdit";
 import ProductCategoryView  from "@/pages/master/ProductCategoryView";
 import ProductBrandView     from "@/pages/master/ProductBrandView";
 import ProductGroupView     from "@/pages/master/ProductGroupView";
@@ -35,6 +36,7 @@ const queryClient = new QueryClient();
 /* Pages that use the ERP layout (no ecommerce header/footer) */
 const ERP_PATHS = [
   "/master/product_item_view",
+  "/master/product_item_edit",
   "/master/product_category_view",
   "/master/product_brand_view",
   "/master/product_group_view",
@@ -74,7 +76,8 @@ function AppRoutes() {
           <Route path="/master/employee/:id" element={<EmployeeActivity />} />
 
           {/* ── Master / Product Master routes ── */}
-          <Route path="/master/product_item_view"       element={<ProductItemView />} />
+          <Route path="/master/product_item_view"         element={<ProductItemView />} />
+          <Route path="/master/product_item_edit/:id"   element={<ProductItemEdit />} />
           <Route path="/master/product_category_view"   element={<ProductCategoryView />} />
           <Route path="/master/product_brand_view"      element={<ProductBrandView />} />
           <Route path="/master/product_group_view"      element={<ProductGroupView />} />
