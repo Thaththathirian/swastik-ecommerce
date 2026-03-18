@@ -6,14 +6,7 @@ import {
   Check, AlertCircle, Users,
 } from 'lucide-react'
 
-/* ── ERP globals ─────────────────────────────────────────────────────────── */
-declare global {
-  interface Window {
-    ERP_BASE_URL?: string
-  }
-}
-
-const BASE_URL = window.ERP_BASE_URL || '/'
+import { ERP_BASE as BASE_URL } from "@/lib/erpBase"
 
 /* ── Types ───────────────────────────────────────────────────────────────── */
 interface Employee {

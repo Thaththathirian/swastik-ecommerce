@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "postbuild": "rm -f ../public_html/swastik-ecommerce/assets/index-*.js ../public_html/swastik-ecommerce/assets/index-*.css && cp dist/assets/index-*.js dist/assets/index-*.css ../public_html/swastik-ecommerce/assets/",
+    "postbuild": "cp -r dist/. ../public_html/swastik-ecommerce/",
     "build:dev": "vite build --mode development",
     "lint": "eslint .",
     "preview": "vite preview",

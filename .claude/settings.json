@@ -7,11 +7,13 @@
       "Bash(find d:/Xampp/htdocs/ERP/swastik-ecommerce-emp/src -type f \\\\\\(-name *.tsx -o -name *.ts -o -name *.jsx -o -name *.js -o -name *.css \\\\\\))",
       "Bash(cp \"d:/Xampp/htdocs/ERP/swastik-ecommerce-emp/dist/assets/index-2qR0wGac.js\" \"d:/Xampp/htdocs/ERP/public_html/swastik-ecommerce/assets/\")",
       "Bash(cp \"d:/Xampp/htdocs/ERP/swastik-ecommerce-emp/dist/assets/index-Bj4z6tnw.css\" \"d:/Xampp/htdocs/ERP/public_html/swastik-ecommerce/assets/\")",
-      "Bash(rm \"d:/Xampp/htdocs/ERP/public_html/swastik-ecommerce/assets/index-CAaZw2Eo.js\" \"d:/Xampp/htdocs/ERP/public_html/swastik-ecommerce/assets/index-D0ZjTcyp.css\")"
+      "Bash(rm \"d:/Xampp/htdocs/ERP/public_html/swastik-ecommerce/assets/index-CAaZw2Eo.js\" \"d:/Xampp/htdocs/ERP/public_html/swastik-ecommerce/assets/index-D0ZjTcyp.css\")",
+      "Bash(find d:XampphtdocsERPpublic_htmlapplicationviewsmaster -name *header* -o -name *layout* -o -name *footer*)"
     ],
     "additionalDirectories": [
       "d:\\Xampp\\htdocs\\ERP\\public_html\\application\\views\\master",
-      "d:\\Xampp\\htdocs\\ERP\\public_html\\swastik-ecommerce\\assets"
+      "d:\\Xampp\\htdocs\\ERP\\public_html\\swastik-ecommerce\\assets",
+      "D:\\Xampp\\htdocs\\ERP\\public_html\\swastik-ecommerce"
     ]
   }
 }

@@ -13,16 +13,15 @@ import {
 } from 'lucide-react'
 import './employee.css'
 
-/* ── ERP globals ─────────────────────────────────────────────────────────── */
+import { ERP_BASE as BASE_URL } from "@/lib/erpBase"
+
 declare global {
   interface Window {
-    ERP_BASE_URL?: string
     ERP_EMPLOYEE_ID?: number
     ERP_EMPLOYEE_NAME?: string
   }
 }
 
-const BASE_URL      = window.ERP_BASE_URL      || '/'
 const EMPLOYEE_ID   = window.ERP_EMPLOYEE_ID   || 0
 const EMPLOYEE_NAME = window.ERP_EMPLOYEE_NAME || 'Employee'
 
