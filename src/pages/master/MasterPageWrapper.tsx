@@ -1,6 +1,7 @@
-import { Link } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { Home } from "lucide-react";
 import { ERPLayout } from "@/components/ERPLayout";
+import { erpNavigate } from "@/lib/erpBase";
 
 interface Crumb { label: string; href?: string }
 
@@ -12,6 +13,7 @@ interface MasterPageWrapperProps {
 }
 
 export default function MasterPageWrapper({ title, crumbs, addButton, children }: MasterPageWrapperProps) {
+  const navigate = useNavigate();
   return (
     <ERPLayout>
       {/* Title */}
@@ -19,14 +21,14 @@ export default function MasterPageWrapper({ title, crumbs, addButton, children }
 
       {/* Breadcrumb */}
       <nav className="flex items-center gap-1.5 text-xs text-slate-400 mt-1 mb-5">
-        <Link to="/" className="hover:text-orange-500 transition-colors">
+        <button type="button" onClick={() => erpNavigate("/", navigate)} className="hover:text-orange-500 transition-colors bg-transparent border-0 p-0 cursor-pointer">
           <Home size={12} />
-        </Link>
+        </button>
         {crumbs.map((c, i) => (
           <span key={i} className="flex items-center gap-1.5">
             <span>/</span>
             {c.href ? (
-              <Link to={c.href} className="hover:text-orange-500 transition-colors text-slate-500">{c.label}</Link>
+              <button type="button" onClick={() => erpNavigate(c.href!, navigate)} className="hover:text-orange-500 transition-colors text-slate-500 bg-transparent border-0 p-0 cursor-pointer">{c.label}</button>
             ) : (
               <span className="text-slate-400">{c.label}</span>
             )}

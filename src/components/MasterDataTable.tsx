@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import {
   Search, X, ChevronUp, ChevronDown, ChevronsUpDown,
   Loader2, Copy, Download, FileText, Printer, Check,
-  ChevronLeft, ChevronRight, Columns,
+  ChevronLeft, ChevronRight, Columns, Trash2, AlertTriangle,
 } from "lucide-react";
 
 /* ── Types ───────────────────────────────────────────────────────────────── */
@@ -13,6 +13,8 @@ export interface ColDef {
   searchable?: boolean;
   isOptions?: boolean;  // last column with edit/delete HTML
   width?: string;
+  align?: "left" | "center" | "right";
+  sticky?: "left" | "right";
 }
 
 interface DtResponse {
@@ -28,12 +30,20 @@ interface MasterDataTableProps {
   extraParams?: Record<string, string>;
   title?: string;
   onAction?: (href: string, type: "edit" | "delete" | "image") => void;
+  hideImageButton?: boolean;
 }
 
 /* ── Parse options HTML → buttons ────────────────────────────────────────── */
 type BtnType = "edit" | "delete" | "image";
 
-function OptionsCell({ html, onAction }: { html: string; onAction?: MasterDataTableProps["onAction"] }) {
+function OptionsCell({
+  html, onAction, onDeleteRequest, hideImageButton,
+}: {
+  html: string;
+  onAction?: MasterDataTableProps["onAction"];
+  onDeleteRequest: (href: string, label: string) => void;
+  hideImageButton?: boolean;
+}) {
   if (!html || html === "-" || !html.includes("<a")) {
     return <span className="text-slate-400 text-xs">—</span>;
   }
@@ -49,10 +59,11 @@ function OptionsCell({ html, onAction }: { html: string; onAction?: MasterDataTa
     if (inner.includes("btn-info")    || inner.toLowerCase().includes("edit"))  type = "edit";
     if (inner.includes("btn-facebook")|| inner.toLowerCase().includes("image")) type = "image";
     const label = text || (type === "edit" ? "Edit" : type === "image" ? "Add Image" : "Delete");
+    if (type === "image" && hideImageButton) continue;
     anchors.push({ href, label, type });
   }
 
-  const navigate = (href: string, type: BtnType) => {
+  const doNavigate = (href: string, type: BtnType) => {
     if (onAction) { onAction(href, type); return; }
     if (window.top && window.top !== window) {
       window.top.location.href = href;
@@ -72,12 +83,54 @@ function OptionsCell({ html, onAction }: { html: string; onAction?: MasterDataTa
       {anchors.map((btn, i) => (
         <button
           key={i}
-          onClick={() => navigate(btn.href, btn.type)}
+          onClick={() => {
+            if (btn.type === "delete") {
+              onDeleteRequest(btn.href, btn.label);
+            } else {
+              doNavigate(btn.href, btn.type);
+            }
+          }}
           className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold transition-colors cursor-pointer border ${styles[btn.type]}`}
         >
           {btn.label}
         </button>
       ))}
+    </div>
+  );
+}
+
+/* ── Delete Confirm Dialog ───────────────────────────────────────────────── */
+function DeleteConfirmDialog({
+  label, onConfirm, onCancel,
+}: { label: string; onConfirm: () => void; onCancel: () => void }) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center">
+      <div className="absolute inset-0 bg-black/40 backdrop-blur-[2px]" onClick={onCancel} />
+      <div className="relative bg-white rounded-xl shadow-2xl w-full max-w-sm mx-4 p-6 flex flex-col items-center gap-4">
+        <div className="w-12 h-12 rounded-full bg-red-100 flex items-center justify-center">
+          <AlertTriangle size={24} className="text-red-500" />
+        </div>
+        <div className="text-center">
+          <p className="font-semibold text-slate-800 text-sm">Confirm Delete</p>
+          <p className="text-xs text-slate-500 mt-1">
+            Are you sure you want to delete this record? This action cannot be undone.
+          </p>
+        </div>
+        <div className="flex gap-2 w-full">
+          <button
+            onClick={onCancel}
+            className="flex-1 px-4 py-2 rounded-lg border border-slate-200 text-sm text-slate-600 font-medium hover:bg-slate-50 transition-colors cursor-pointer"
+          >
+            Cancel
+          </button>
+          <button
+            onClick={onConfirm}
+            className="flex-1 px-4 py-2 rounded-lg bg-red-500 hover:bg-red-600 text-white text-sm font-semibold transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5 border-0"
+          >
+            <Trash2 size={13} />Delete
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -112,7 +165,7 @@ function downloadBlob(content: string, filename: string, mime: string) {
 }
 
 /* ── MasterDataTable ─────────────────────────────────────────────────────── */
-export default function MasterDataTable({ apiUrl, columns, extraParams, title, onAction }: MasterDataTableProps) {
+export default function MasterDataTable({ apiUrl, columns, extraParams, title, onAction, hideImageButton }: MasterDataTableProps) {
   const [data, setData]               = useState<(string | number)[][]>([]);
   const [loading, setLoading]         = useState(false);
   const [total, setTotal]             = useState(0);
@@ -125,6 +178,7 @@ export default function MasterDataTable({ apiUrl, columns, extraParams, title, o
   const [sortDir, setSortDir]         = useState<"asc" | "desc">("asc");
   const drawRef                       = useRef(0);
   const [copied, setCopied]           = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<{ href: string; label: string } | null>(null);
 
   // column visibility: keyed by col.data index, all visible by default
   const displayCols = columns.filter(c => !c.isOptions);
@@ -166,8 +220,8 @@ export default function MasterDataTable({ apiUrl, columns, extraParams, title, o
       length: String(pageSize),
       "search[value]": debouncedSearch,
       "search[regex]": "false",
-      "order[0][column]": String(sortCol),
-      "order[0][dir]": sortDir,
+      "order[0][column]": "1",
+      "order[0][dir]": "asc",
     });
 
     columns.forEach((col, i) => {
@@ -200,23 +254,36 @@ export default function MasterDataTable({ apiUrl, columns, extraParams, title, o
     } finally {
       setLoading(false);
     }
-  }, [apiUrl, columns, page, pageSize, debouncedSearch, sortCol, sortDir, extraParams]);
+  }, [apiUrl, columns, page, pageSize, debouncedSearch, extraParams]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
+  /* ── Client-side sort (no re-fetch) ── */
   const toggleSort = (colIdx: number, orderable: boolean | undefined) => {
     if (orderable === false) return;
     if (sortCol === colIdx) setSortDir(d => d === "asc" ? "desc" : "asc");
     else { setSortCol(colIdx); setSortDir("asc"); }
-    setPage(0);
   };
+
+  const stripHtml = (v: string | number) =>
+    String(v).replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ").trim();
+
+  const sortedData = [...data].sort((a, b) => {
+    const av = stripHtml(a[sortCol] ?? "");
+    const bv = stripHtml(b[sortCol] ?? "");
+    const an = parseFloat(av), bn = parseFloat(bv);
+    const cmp = !isNaN(an) && !isNaN(bn)
+      ? an - bn
+      : av.localeCompare(bv, undefined, { sensitivity: "base" });
+    return sortDir === "asc" ? cmp : -cmp;
+  });
 
   const totalPages    = Math.max(1, Math.ceil(filtered / pageSize));
   const shownCols     = displayCols.filter(c => visibleCols.has(c.data));
   const visibleHeaders = shownCols.map(c => c.title);
 
   const handleCopy = () => {
-    navigator.clipboard.writeText(rowsToText(visibleHeaders, data)).then(() => {
+    navigator.clipboard.writeText(rowsToText(visibleHeaders, sortedData)).then(() => {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     });
@@ -224,14 +291,15 @@ export default function MasterDataTable({ apiUrl, columns, extraParams, title, o
 
   return (
     <div className="bg-white rounded-lg border border-slate-200 overflow-hidden flex flex-col">
+      <style>{`@keyframes loadbar{0%{transform:translateX(-100%)}100%{transform:translateX(350%)}}`}</style>
       {/* ── Toolbar ── */}
       <div className="flex items-center justify-between flex-wrap gap-3 px-5 py-3 border-b border-slate-100">
         {/* Export buttons + Column toggle */}
         <div className="flex items-center gap-1.5 flex-wrap">
           {[
             { label: copied ? "Copied!" : "Copy",  icon: copied ? <Check size={13} className="text-green-500" /> : <Copy size={13} />, onClick: handleCopy },
-            { label: "CSV",   icon: <Download size={13} />, onClick: () => downloadBlob(rowsToCSV(visibleHeaders, data),  `${title||"export"}.csv`,  "text/csv") },
-            { label: "Excel", icon: <FileText size={13} />, onClick: () => downloadBlob(rowsToCSV(visibleHeaders, data),  `${title||"export"}.xlsx`, "application/vnd.ms-excel") },
+            { label: "CSV",   icon: <Download size={13} />, onClick: () => downloadBlob(rowsToCSV(visibleHeaders, sortedData),  `${title||"export"}.csv`,  "text/csv") },
+            { label: "Excel", icon: <FileText size={13} />, onClick: () => downloadBlob(rowsToCSV(visibleHeaders, sortedData),  `${title||"export"}.xlsx`, "application/vnd.ms-excel") },
             { label: "PDF",   icon: <Printer size={13} />,  onClick: () => window.print() },
             { label: "Print", icon: <Printer size={13} />,  onClick: () => window.print() },
           ].map(btn => (
@@ -309,71 +377,111 @@ export default function MasterDataTable({ apiUrl, columns, extraParams, title, o
       </div>
 
       {/* ── Table wrapper with sticky header ── */}
-      <div className="overflow-auto flex-1" style={{ maxHeight: "calc(100vh - 280px)" }}>
-        <table className="w-full text-sm border-collapse">
-          <thead className="sticky top-0 z-10">
+      <div className="overflow-auto flex-1 relative" style={{ maxHeight: "calc(100vh - 280px)" }}>
+        {/* Thin loading bar — visible during re-fetches without clearing the table */}
+        {loading && (
+          <div className="absolute top-0 left-0 right-0 h-0.5 z-20 overflow-hidden bg-orange-100">
+            <div className="h-full bg-orange-500 animate-[slide_1s_ease-in-out_infinite]" style={{ width: "40%", animation: "loadbar 1s ease-in-out infinite" }} />
+          </div>
+        )}
+        <table className="w-full text-sm border-separate border-spacing-0">
+          <thead className="sticky top-0 z-30">
             <tr className="bg-slate-50 border-b border-slate-200">
-              {shownCols.map((col, i) => (
-                <th
-                  key={i}
-                  onClick={() => toggleSort(col.data, col.orderable)}
-                  className={`px-4 py-3 text-left whitespace-nowrap text-xs font-semibold text-slate-600 border-r border-slate-100 bg-slate-50 ${
-                    col.orderable !== false ? "cursor-pointer hover:bg-slate-100 select-none" : ""
-                  }`}
-                  style={col.width ? { width: col.width } : undefined}
-                >
-                  <div className="flex items-center gap-1">
-                    {col.title}
-                    {col.orderable !== false && <SortIcon dir={sortCol === col.data ? sortDir : null} />}
-                  </div>
-                </th>
-              ))}
+              {shownCols.map((col, i) => {
+                const alignClass = col.align === "center" ? "text-center" : col.align === "right" ? "text-right" : "text-left";
+                const flexJustify = col.align === "center" ? "justify-center" : col.align === "right" ? "justify-end" : "justify-start";
+                const stickyClass = col.sticky === "left" ? "sticky left-0 z-40 shadow-[2px_0_4px_-1px_rgba(0,0,0,0.06)]" : "";
+                return (
+                  <th
+                    key={i}
+                    onClick={() => toggleSort(col.data, col.orderable)}
+                    className={`px-4 py-3 whitespace-nowrap text-xs font-semibold text-slate-600 border-r border-slate-100 bg-slate-50 ${alignClass} ${stickyClass} ${
+                      col.orderable !== false ? "cursor-pointer hover:bg-slate-100 select-none" : ""
+                    }`}
+                    style={col.width ? { minWidth: col.width, width: col.width } : undefined}
+                  >
+                    <div className={`flex items-center gap-1 ${flexJustify}`}>
+                      {col.title}
+                      {col.orderable !== false && <SortIcon dir={sortCol === col.data ? sortDir : null} />}
+                    </div>
+                  </th>
+                );
+              })}
               {optionsCol && (
-                <th className="px-4 py-3 text-left whitespace-nowrap text-xs font-semibold text-slate-600 sticky right-0 bg-slate-50 border-l border-slate-200 shadow-[-4px_0_6px_-2px_rgba(0,0,0,0.06)]">
+                <th className={`px-4 py-3 whitespace-nowrap text-xs font-semibold text-slate-600 sticky right-0 z-40 bg-slate-50 border-l border-slate-200 shadow-[-4px_0_6px_-2px_rgba(0,0,0,0.06)] ${optionsCol.align === "center" ? "text-center" : "text-left"}`}>
                   Options
                 </th>
               )}
             </tr>
           </thead>
-          <tbody>
-            {loading ? (
+          <tbody className={loading ? "opacity-50 pointer-events-none transition-opacity" : "transition-opacity"}>
+            {sortedData.length === 0 && loading ? (
               <tr>
                 <td colSpan={shownCols.length + (optionsCol ? 1 : 0)} className="text-center py-16 text-slate-400">
                   <Loader2 size={24} className="animate-spin mx-auto mb-2 opacity-40" />
                   <p className="text-xs">Loading…</p>
                 </td>
               </tr>
-            ) : data.length === 0 ? (
+            ) : sortedData.length === 0 ? (
               <tr>
                 <td colSpan={shownCols.length + (optionsCol ? 1 : 0)} className="text-center py-12 text-slate-400 text-sm">
                   No data available in table
                 </td>
               </tr>
             ) : (
-              data.map((row, ri) => (
-                <tr
-                  key={ri}
-                  className={`border-b border-slate-100 hover:bg-orange-50/30 transition-colors ${ri % 2 === 1 ? "bg-slate-50/40" : "bg-white"}`}
-                >
-                  {shownCols.map((col, ci) => {
-                    const cell = row[col.data] ?? "";
-                    return (
-                      <td key={ci} className="px-4 py-2.5 text-slate-700 border-r border-slate-50 text-sm">
-                        {String(cell)}
+              sortedData.map((row, ri) => {
+                const isOdd = ri % 2 === 1;
+                const rowBase = isOdd ? "bg-slate-50/40" : "bg-white";
+                const stickyBase = isOdd ? "bg-slate-50" : "bg-white";
+                return (
+                  <tr key={ri} className={`group border-b border-slate-100 transition-colors ${rowBase}`}>
+                    {shownCols.map((col, ci) => {
+                      const cell = row[col.data] ?? "";
+                      const alignClass = col.align === "center" ? "text-center" : col.align === "right" ? "text-right" : "text-left";
+                      const stickyClass = col.sticky === "left"
+                        ? `sticky left-0 z-20 ${stickyBase} group-hover:bg-orange-50 shadow-[2px_0_4px_-1px_rgba(0,0,0,0.06)]`
+                        : "group-hover:bg-orange-50/40";
+                      return (
+                        <td key={ci} className={`px-4 py-2.5 text-slate-700 border-r border-slate-50 text-sm transition-colors ${alignClass} ${stickyClass}`} style={col.width ? { minWidth: col.width } : undefined}>
+                          {String(cell)}
+                        </td>
+                      );
+                    })}
+                    {optionsCol && (
+                      <td className={`px-4 py-2.5 sticky right-0 border-l border-slate-100 shadow-[-4px_0_6px_-2px_rgba(0,0,0,0.04)] transition-colors ${stickyBase} group-hover:bg-orange-50 ${optionsCol.align === "center" ? "text-center" : ""}`}>
+                        <OptionsCell
+                          html={String(row[optionsCol.data] ?? "")}
+                          onAction={onAction}
+                          onDeleteRequest={(href, label) => setPendingDelete({ href, label })}
+                          hideImageButton={hideImageButton}
+                        />
                       </td>
-                    );
-                  })}
-                  {optionsCol && (
-                    <td className={`px-4 py-2.5 sticky right-0 border-l border-slate-100 shadow-[-4px_0_6px_-2px_rgba(0,0,0,0.04)] ${ri % 2 === 1 ? "bg-slate-50" : "bg-white"}`}>
-                      <OptionsCell html={String(row[optionsCol.data] ?? "")} onAction={onAction} />
-                    </td>
-                  )}
-                </tr>
-              ))
+                    )}
+                  </tr>
+                );
+              })
             )}
           </tbody>
         </table>
       </div>
+
+      {/* ── Delete Confirmation ── */}
+      {pendingDelete && (
+        <DeleteConfirmDialog
+          label={pendingDelete.label}
+          onCancel={() => setPendingDelete(null)}
+          onConfirm={() => {
+            const { href } = pendingDelete;
+            setPendingDelete(null);
+            if (onAction) { onAction(href, "delete"); return; }
+            if (window.top && window.top !== window) {
+              window.top.location.href = href;
+            } else {
+              window.location.href = href;
+            }
+          }}
+        />
+      )}
 
       {/* ── Pagination ── */}
       <div className="flex items-center justify-between px-5 py-3 border-t border-slate-100 bg-slate-50/50">
@@ -388,6 +496,7 @@ export default function MasterDataTable({ apiUrl, columns, extraParams, title, o
           )}
         </p>
         <div className="flex items-center gap-1">
+          {/* Prev */}
           <button
             disabled={page === 0}
             onClick={() => setPage(p => p - 1)}
@@ -395,23 +504,48 @@ export default function MasterDataTable({ apiUrl, columns, extraParams, title, o
           >
             <ChevronLeft size={14} />
           </button>
-          {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
-            const start = Math.max(0, Math.min(page - 2, totalPages - 5));
-            const pg    = start + i;
-            return (
-              <button
-                key={pg}
-                onClick={() => setPage(pg)}
-                className={`w-7 h-7 rounded border text-xs font-semibold cursor-pointer transition-colors ${
-                  pg === page
-                    ? "bg-orange-500 text-white border-orange-500"
-                    : "bg-white text-slate-600 border-slate-200 hover:bg-slate-100"
-                }`}
-              >
-                {pg + 1}
-              </button>
+
+          {/* Smart page numbers */}
+          {(() => {
+            const btnClass = (active: boolean) =>
+              `min-w-[28px] h-7 px-1.5 rounded border text-xs font-semibold cursor-pointer transition-colors ${
+                active ? "bg-orange-500 text-white border-orange-500" : "bg-white text-slate-600 border-slate-200 hover:bg-slate-100"
+              }`;
+            const dotClass = "px-1 text-slate-400 text-xs select-none";
+
+            const pages: (number | "…")[] = [];
+            if (totalPages <= 9) {
+              for (let i = 0; i < totalPages; i++) pages.push(i);
+            } else {
+              const left  = Math.max(1, page - 1);
+              const right = Math.min(totalPages - 2, page + 1);
+              // always show first 2
+              pages.push(0, 1);
+              if (left > 2) pages.push("…");
+              for (let i = left; i <= right; i++) {
+                if (i > 1 && i < totalPages - 1) pages.push(i);
+              }
+              if (right < totalPages - 3) pages.push("…");
+              // always show last 2
+              pages.push(totalPages - 2, totalPages - 1);
+              // deduplicate
+              const seen = new Set<number | string>();
+              const deduped: (number | "…")[] = [];
+              for (const p of pages) {
+                const key = p === "…" ? `…${deduped.length}` : p;
+                if (!seen.has(key)) { seen.add(key); deduped.push(p); }
+              }
+              pages.splice(0, pages.length, ...deduped);
+            }
+
+            return pages.map((p, i) =>
+              p === "…"
+                ? <span key={`dot-${i}`} className={dotClass}>…</span>
+                : <button key={p} onClick={() => setPage(p as number)} className={btnClass(p === page)}>{(p as number) + 1}</button>
             );
-          })}
+          })()}
+
+          {/* Next */}
           <button
             disabled={page >= totalPages - 1}
             onClick={() => setPage(p => p + 1)}

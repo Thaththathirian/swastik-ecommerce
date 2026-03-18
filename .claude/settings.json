@@ -13,7 +13,12 @@
       "Bash(find E: -name *product-upload* -type d)",
       "Bash(find '/e/Web Designs/Warx/Yokesh/swastik/swastik-product-upload/src' -type f -name *.tsx -o -name *.jsx)",
       "Bash(curl -s \"http://localhost/ERP/public_html/master/get_form_options\")",
-      "Bash(php -r \":*)"
+      "Bash(php -r \":*)",
+      "Bash(wc -l d:/Xampp/htdocs/ERP/swastik-ecommerce-emp/src/components/*.tsx)",
+      "Bash(npm list:*)",
+      "Bash(\"d:/Xampp/htdocs/ERP/swastik-ecommerce-emp/public/.htaccess\":*)",
+      "Read(//d/Xampp/apache/conf/**)",
+      "Bash(\"d:/Xampp/htdocs/ERP/public_html/application/views/master/product_item_add.php\":*)"
     ],
     "additionalDirectories": [
       "d:\\Xampp\\htdocs\\ERP\\public_html\\application\\views\\master",

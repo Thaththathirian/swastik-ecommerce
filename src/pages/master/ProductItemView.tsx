@@ -2,17 +2,16 @@ import { useState, useCallback, useEffect, useRef } from "react";
 import { ChevronDown, ChevronUp, X } from "lucide-react";
 import MasterDataTable, { ColDef } from "@/components/MasterDataTable";
 import { ERPLayout } from "@/components/ERPLayout";
-import { Link, useNavigate } from "react-router-dom";
-import { Home } from "lucide-react";
+import { useNavigate } from "react-router-dom";
 import { ERP_BASE as BASE } from "@/lib/erpBase";
 
 /* ── Column definitions ─────────────────────────────────────────────────── */
 const COLS: ColDef[] = [
-  { title: "S.NO",                  data: 0,  orderable: false },
-  { title: "Product Name",          data: 1 },
-  { title: "Product Category",      data: 2 },
-  { title: "Product Group",         data: 3 },
-  { title: "Product Model",         data: 4 },
+  { title: "S.NO",                  data: 0,  orderable: false, sticky: "left" },
+  { title: "Product Name",          data: 1,  width: "340px" },
+  { title: "Product Category",      data: 2,  align: "center" },
+  { title: "Product Group",         data: 3,  width: "320px" },
+  { title: "Product Model",         data: 4,  width: "320px" },
   { title: "Product Brand",         data: 5 },
   { title: "Product Collection",    data: 6,  orderable: false },
   { title: "Primary Rack",          data: 7 },
@@ -24,7 +23,7 @@ const COLS: ColDef[] = [
   { title: "Max Stock",             data: 13 },
   { title: "Cost (Purchase Price)", data: 14 },
   { title: "Value (Selling Price)", data: 15, orderable: false },
-  { title: "Options",               data: 16, orderable: false, searchable: false, isOptions: true },
+  { title: "Options",               data: 16, orderable: false, searchable: false, isOptions: true, align: "center" },
 ];
 
 /* ── Types ──────────────────────────────────────────────────────────────── */
@@ -145,17 +144,20 @@ export default function ProductItemView() {
   const extraParams: Record<string, string> = {};
   Object.entries(applied).forEach(([k, v]) => { if (v) extraParams[k] = v; });
 
-  /* Handle Edit action → React route */
+  /* Handle Edit action → navigate parent frame so PHP URL updates (for refresh persistence) */
   const handleAction = (href: string, type: "edit" | "delete" | "image") => {
     if (type === "edit") {
-      // match both PHP formats: editProductitem/123 or product_item_edit/123
-      const match = href.match(/(?:editProductitem|product_item_edit)\/(\d+)/i);
-      if (match) {
-        navigate(`/master/product_item_edit/${match[1]}`);
-        return;
+      // Navigate parent frame so the PHP page URL updates (iframe refresh will reload correct page)
+      if (window.top && window.top !== window) {
+        window.top.location.href = href;
+      } else {
+        const match = href.match(/(?:editProductitem|product_item_edit)\/(\d+)/i);
+        if (match) navigate(`/master/product_item_edit/${match[1]}`);
+        else window.location.href = href;
       }
+      return;
     }
-    // fallback: navigate parent frame
+    // delete / image: navigate parent frame or current
     if (window.top && window.top !== window) {
       window.top.location.href = href;
     } else {
@@ -188,14 +190,8 @@ export default function ProductItemView() {
 
   return (
     <ERPLayout>
-      {/* Title + breadcrumb */}
-      <h4 className="text-xl font-bold text-slate-800 mb-0">Product</h4>
-      <nav className="flex items-center gap-1.5 text-xs text-slate-400 mt-1 mb-5">
-        <Link to="/" className="hover:text-orange-500 transition-colors"><Home size={12} /></Link>
-        <span>/</span><span className="text-slate-500">Product Master</span>
-        <span>/</span><span className="text-slate-400">Product</span>
-        <span>/</span><span className="text-slate-400">View</span>
-      </nav>
+      {/* Title */}
+      <h4 className="text-xl font-bold text-slate-800 mb-5">Product</h4>
 
       {/* ── Filter bar ── */}
       <div className="mb-4" ref={filterPanelRef}>
@@ -270,12 +266,20 @@ export default function ProductItemView() {
       <div className="bg-white rounded-lg border border-slate-200 overflow-hidden">
         <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-100">
           <h6 className="font-semibold text-slate-700">Product View</h6>
-          <a
-            href={`${BASE}master/product_item_add`}
-            className="inline-flex items-center px-4 py-2 rounded-md bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold transition-colors no-underline"
+          <button
+            type="button"
+            onClick={() => {
+              const addUrl = `${BASE}master/product_item_add`;
+              if (window.top && window.top !== window) {
+                window.top.location.href = addUrl;
+              } else {
+                navigate("/master/product_item_add");
+              }
+            }}
+            className="inline-flex items-center px-4 py-2 rounded-md bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold transition-colors border-0 cursor-pointer"
           >
             Add Product
-          </a>
+          </button>
         </div>
         <div className="p-4">
           <MasterDataTable
@@ -284,6 +288,7 @@ export default function ProductItemView() {
             extraParams={extraParams}
             title="products"
             onAction={handleAction}
+            hideImageButton
           />
         </div>
       </div>
