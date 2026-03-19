@@ -18,7 +18,9 @@
       "Bash(npm list:*)",
       "Bash(\"d:/Xampp/htdocs/ERP/swastik-ecommerce-emp/public/.htaccess\":*)",
       "Read(//d/Xampp/apache/conf/**)",
-      "Bash(\"d:/Xampp/htdocs/ERP/public_html/application/views/master/product_item_add.php\":*)"
+      "Bash(\"d:/Xampp/htdocs/ERP/public_html/application/views/master/product_item_add.php\":*)",
+      "Bash(find d:XampphtdocsERPswastik-ecommerce-empsrc -type f -name *product* -o -name *Product* -o -name *table* -o -name *Table*)",
+      "Bash(grep -l \"MasterDataTable\\\\|toCSV\\\\|downloadFile\\\\|downloadBlob\" \"d:\\\\Xampp\\\\htdocs\\\\ERP\\\\swastik-ecommerce-emp\\\\src\\\\pages\\\\master\"/*.tsx)"
     ],
     "additionalDirectories": [
       "d:\\Xampp\\htdocs\\ERP\\public_html\\application\\views\\master",

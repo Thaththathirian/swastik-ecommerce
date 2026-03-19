@@ -1,4 +1,11 @@
 import { useState, useEffect, useCallback, useRef } from "react";
+import $ from "jquery";
+import "datatables.net-dt";
+import "datatables.net-buttons-dt";
+import "datatables.net-buttons/js/buttons.html5";
+import "datatables.net-buttons/js/buttons.print";
+import "datatables.net-dt/css/dataTables.dataTables.css";
+import "datatables.net-buttons-dt/css/buttons.dataTables.css";
 import {
   Search, X, ChevronUp, ChevronDown, ChevronsUpDown,
   Loader2, Copy, Download, FileText, Printer, Check,
@@ -143,16 +150,21 @@ function SortIcon({ dir }: { dir: "asc" | "desc" | null }) {
 }
 
 /* ── Export helpers ──────────────────────────────────────────────────────── */
-function rowsToText(headers: string[], data: (string | number)[][]): string {
+function rowsToText(headers: string[], data: (string | number)[][], colIndices: number[]): string {
   const strip = (s: string | number) => String(s).replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ").trim();
-  const lines = [headers.join("\t"), ...data.map(row => row.map(strip).join("\t"))];
+  const lines = [headers.join("\t"), ...data.map(row => colIndices.map(i => strip(row[i] ?? "")).join("\t"))];
   return lines.join("\n");
 }
 
-function rowsToCSV(headers: string[], data: (string | number)[][]): string {
-  const strip = (s: string | number) => String(s).replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ").trim();
-  const escape = (s: string) => `"${s.replace(/"/g, '""')}"`;
-  const lines = [headers.map(escape).join(","), ...data.map(row => row.map(c => escape(strip(c))).join(","))];
+function rowsToCSV(headers: string[], data: (string | number)[][], colIndices: number[]): string {
+  const strip = (s: string | number) => String(s).replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ").replace(/[\r\n]+/g, " ").trim();
+  // Prefix formula-triggering chars with a zero-width space (invisible) to prevent Excel formula evaluation
+  const escape = (s: string) => {
+    const safe = /^[=+\-@|]/.test(s) ? `\u200B${s}` : s;
+    return `"${safe.replace(/"/g, '""')}"`;
+  };
+
+  const lines = [headers.map(h => `"${h.replace(/"/g, '""')}"`).join(","), ...data.map(row => colIndices.map(i => escape(strip(row[i] ?? ""))).join(","))];
   return lines.join("\n");
 }
 
@@ -179,6 +191,8 @@ export default function MasterDataTable({ apiUrl, columns, extraParams, title, o
   const drawRef                       = useRef(0);
   const [copied, setCopied]           = useState(false);
   const [pendingDelete, setPendingDelete] = useState<{ href: string; label: string } | null>(null);
+  const tableRef = useRef<HTMLTableElement>(null);
+  const dtInstance = useRef<DataTables.Api | null>(null);
 
   // column visibility: keyed by col.data index, all visible by default
   const displayCols = columns.filter(c => !c.isOptions);
@@ -282,8 +296,49 @@ export default function MasterDataTable({ apiUrl, columns, extraParams, title, o
   const shownCols     = displayCols.filter(c => visibleCols.has(c.data));
   const visibleHeaders = shownCols.map(c => c.title);
 
+  const exportUsingDataTables = (type: "copy" | "csv" | "excel" | "pdf" | "print") => {
+    if (!tableRef.current) return;
+
+    const tempTable = $("<table>")
+      .appendTo("body")
+      .css({ display: "none" }) as JQuery<HTMLElement>;
+    const thead = $("<thead>").appendTo(tempTable);
+    const headTr = $("<tr>").appendTo(thead);
+    shownCols.forEach(col => { headTr.append(`<th>${col.title}</th>`); });
+
+    const tbody = $("<tbody>").appendTo(tempTable);
+    sortedData.forEach(row => {
+      const tr = $("<tr>");
+      shownCols.forEach(col => {
+        const raw  = String(row[col.data] ?? "").replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ").trim();
+        // Zero-width space prefix prevents Excel treating the cell as a formula (invisible to the user)
+        const cell = /^[=+\-@|]/.test(raw) ? `\u200B${raw}` : raw;
+        tr.append(`<td>${cell}</td>`);
+      });
+      tbody.append(tr);
+    });
+
+    const dt = (tempTable as unknown as { DataTable(settings: DataTables.Settings): DataTables.Api }).DataTable({
+      dom: "Bfrtip",
+      buttons: [type],
+      paging: false,
+      searching: false,
+      info: false,
+      ordering: false,
+      language: { emptyTable: "No data available" },
+    });
+
+    (dt as unknown as { button: (selector: string) => { trigger: () => void } })
+      .button(`.buttons-${type}`).trigger();
+
+    setTimeout(() => {
+      dt.destroy(true);
+      tempTable.remove();
+    }, 500);
+  };
+
   const handleCopy = () => {
-    navigator.clipboard.writeText(rowsToText(visibleHeaders, sortedData)).then(() => {
+    navigator.clipboard.writeText(rowsToText(visibleHeaders, sortedData, shownCols.map(c => c.data))).then(() => {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     });
@@ -298,10 +353,10 @@ export default function MasterDataTable({ apiUrl, columns, extraParams, title, o
         <div className="flex items-center gap-1.5 flex-wrap">
           {[
             { label: copied ? "Copied!" : "Copy",  icon: copied ? <Check size={13} className="text-green-500" /> : <Copy size={13} />, onClick: handleCopy },
-            { label: "CSV",   icon: <Download size={13} />, onClick: () => downloadBlob(rowsToCSV(visibleHeaders, sortedData),  `${title||"export"}.csv`,  "text/csv") },
-            { label: "Excel", icon: <FileText size={13} />, onClick: () => downloadBlob(rowsToCSV(visibleHeaders, sortedData),  `${title||"export"}.xlsx`, "application/vnd.ms-excel") },
-            { label: "PDF",   icon: <Printer size={13} />,  onClick: () => window.print() },
-            { label: "Print", icon: <Printer size={13} />,  onClick: () => window.print() },
+            { label: "CSV",   icon: <Download size={13} />, onClick: () => downloadBlob(rowsToCSV(visibleHeaders, sortedData, shownCols.map(c => c.data)), `${title || "export"}.csv`, "text/csv;charset=utf-8;") },
+            { label: "Excel", icon: <FileText size={13} />, onClick: () => exportUsingDataTables("excel") },
+            { label: "PDF",   icon: <Printer size={13} />,  onClick: () => exportUsingDataTables("pdf") },
+            { label: "Print", icon: <Printer size={13} />,  onClick: () => exportUsingDataTables("print") },
           ].map(btn => (
             <button
               key={btn.label}
@@ -384,7 +439,7 @@ export default function MasterDataTable({ apiUrl, columns, extraParams, title, o
             <div className="h-full bg-orange-500 animate-[slide_1s_ease-in-out_infinite]" style={{ width: "40%", animation: "loadbar 1s ease-in-out infinite" }} />
           </div>
         )}
-        <table className="w-full text-sm border-separate border-spacing-0">
+        <table ref={tableRef} className="w-full text-sm border-separate border-spacing-0">
           <thead className="sticky top-0 z-30">
             <tr className="bg-slate-50 border-b border-slate-200">
               {shownCols.map((col, i) => {
