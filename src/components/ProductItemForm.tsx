@@ -21,6 +21,7 @@ export interface FormState {
   product_collection: string[];
   bin_number_id: string[];
   suppliers: string[];
+  category_id: string; group_id: string; model_id: string; brand_id: string;
 }
 
 export interface EcomState {
@@ -174,6 +175,60 @@ function StringListEditor({ value, onChange, placeholder }: { value: string[]; o
   );
 }
 
+/* ── SingleSelect ────────────────────────────────────────────────────────── */
+function SingleSelect({
+  options, value, onChange, placeholder = "Select…", disabled = false,
+}: {
+  options: Opt[]; value: string; onChange: (v: string) => void; placeholder?: string; disabled?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handler = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, []);
+
+  const filtered = options.filter(o =>
+    !search || o.label.toLowerCase().includes(search.toLowerCase())
+  );
+  const selected = options.find(o => o.value === value);
+
+  return (
+    <div className="relative" ref={ref}>
+      <div
+        onClick={() => !disabled && setOpen(o => !o)}
+        className={`w-full border rounded px-3 py-2 text-sm flex items-center justify-between bg-white ${disabled ? "border-slate-100 bg-slate-50 opacity-60 cursor-not-allowed" : "border-slate-200 cursor-pointer hover:border-orange-300"} ${open ? "ring-1 ring-orange-300 border-orange-400" : ""}`}
+      >
+        <span className={selected ? "text-slate-700" : "text-slate-400"}>{selected ? selected.label : placeholder}</span>
+        <ChevronDown size={14} className="text-slate-300 shrink-0" />
+      </div>
+      {open && !disabled && (
+        <div className="absolute z-50 left-0 right-0 mt-1 bg-white border border-slate-200 rounded-lg shadow-lg">
+          <div className="p-2 border-b border-slate-100">
+            <input autoFocus value={search} onChange={e => setSearch(e.target.value)} placeholder="Search…" className="w-full text-sm border border-slate-200 rounded px-2 py-1 outline-none focus:ring-1 focus:ring-orange-300" />
+          </div>
+          <div className="max-h-48 overflow-y-auto">
+            <div onClick={() => { onChange(""); setOpen(false); setSearch(""); }} className="px-3 py-2 text-sm cursor-pointer hover:bg-orange-50 text-slate-400 italic">
+              {placeholder}
+            </div>
+            {filtered.length === 0 && <p className="text-xs text-slate-400 px-3 py-2 italic">No options found</p>}
+            {filtered.map(o => (
+              <div key={o.value} onClick={() => { onChange(o.value); setOpen(false); setSearch(""); }} className={`px-3 py-2 text-sm cursor-pointer hover:bg-orange-50 ${value === o.value ? "bg-orange-50/60 font-medium text-orange-700" : "text-slate-700"}`}>
+                {o.label}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /* ── SectionCard ─────────────────────────────────────────────────────────── */
 function SectionCard({ title, icon, accent, children }: { title: string; icon: React.ReactNode; accent: string; children: React.ReactNode }) {
   return (
@@ -213,6 +268,7 @@ export interface ProductItemFormProps {
   specs: SpecRow[]; setSpecs: React.Dispatch<React.SetStateAction<SpecRow[]>>;
   taxes: Opt[]; collections: Opt[]; suppliers: Opt[];
   primaryRacks: Opt[]; subRacks: Opt[]; bins: Opt[];
+  categories: Opt[]; brands: Opt[]; groups: Opt[]; models: Opt[];
   isAddMode: boolean;
   product?: ProductData | null;
   /** Ref shared with page-level cascade effects — set to true on user rack changes */
@@ -229,6 +285,7 @@ export default function ProductItemForm({
   featureSections, setFeatureSections,
   specs, setSpecs,
   taxes, collections, suppliers, primaryRacks, subRacks, bins,
+  categories, brands, groups, models,
   isAddMode, product, initialised,
 }: ProductItemFormProps) {
 
@@ -457,12 +514,33 @@ export default function ProductItemForm({
         {/* ── Categorisation ── */}
         <SectionCard title="Categorisation" icon={<Grid size={13} className="text-yellow-500" />} accent="border-l-yellow-400">
           <div className="grid grid-cols-2 gap-2">
-            {!isAddMode && <Field label="Category"><p className={readonlyCls}>{product?.category_name || "—"}</p></Field>}
+            {isAddMode
+              ? <Field label="Category">
+                  <SingleSelect options={categories} value={form.category_id} onChange={v => { set("category_id", v); set("group_id", ""); set("model_id", ""); }} placeholder="Select Category" />
+                </Field>
+              : <Field label="Category"><p className={readonlyCls}>{product?.category_name || "—"}</p></Field>
+            }
             <Field label="Sub Category">
               <input className={inputCls} value={ecom.subCategory} onChange={e => setE("subCategory", e.target.value)} placeholder="Sub category" />
             </Field>
-            {!isAddMode && <Field label="Model"><p className={readonlyCls}>{product?.model_name || "—"}</p></Field>}
-            {!isAddMode && <Field label="Brand"><p className={readonlyCls}>{product?.brand_name || "—"}</p></Field>}
+            {isAddMode
+              ? <Field label="Group">
+                  <SingleSelect options={groups} value={form.group_id} onChange={v => { set("group_id", v); set("model_id", ""); }} placeholder={form.category_id ? "Select Group" : "Select category first"} disabled={!form.category_id} />
+                </Field>
+              : null
+            }
+            {isAddMode
+              ? <Field label="Model">
+                  <SingleSelect options={models} value={form.model_id} onChange={v => set("model_id", v)} placeholder={form.group_id ? "Select Model" : "Select group first"} disabled={!form.group_id} />
+                </Field>
+              : <Field label="Model"><p className={readonlyCls}>{product?.model_name || "—"}</p></Field>
+            }
+            {isAddMode
+              ? <Field label="Brand">
+                  <SingleSelect options={brands} value={form.brand_id} onChange={v => set("brand_id", v)} placeholder="Select Brand" />
+                </Field>
+              : <Field label="Brand"><p className={readonlyCls}>{product?.brand_name || "—"}</p></Field>
+            }
             <div className="col-span-2">
               <Field label="Product Collection">
                 <TagSelect options={collections} value={form.product_collection} onChange={v => set("product_collection", v)} placeholder="Click to select collections…" />
@@ -493,18 +571,16 @@ export default function ProductItemForm({
         <SectionCard title="Bin / Rack" icon={<Layers size={13} className="text-yellow-500" />} accent="border-l-yellow-400">
           <div className="grid grid-cols-1 gap-2">
             <Field label="Primary Rack">
-              <select
-                className={selectCls}
+              <SingleSelect
+                options={primaryRacks}
                 value={form.primary_rack_number_id}
-                onChange={e => {
+                onChange={v => {
                   initialised.current = true;
-                  set("primary_rack_number_id", e.target.value);
+                  set("primary_rack_number_id", v);
                   setForm(f => ({ ...f, sub_rack_number_id: "", bin_number_id: [] }));
                 }}
-              >
-                <option value="">Select Primary Rack</option>
-                {primaryRacks.map(r => <option key={r.value} value={r.value}>{r.label}</option>)}
-              </select>
+                placeholder="Select Primary Rack"
+              />
             </Field>
             <Field label="Sub-Rack">
               <select
