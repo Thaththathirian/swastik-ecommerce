@@ -20,7 +20,10 @@
       "Read(//d/Xampp/apache/conf/**)",
       "Bash(\"d:/Xampp/htdocs/ERP/public_html/application/views/master/product_item_add.php\":*)",
       "Bash(find d:XampphtdocsERPswastik-ecommerce-empsrc -type f -name *product* -o -name *Product* -o -name *table* -o -name *Table*)",
-      "Bash(grep -l \"MasterDataTable\\\\|toCSV\\\\|downloadFile\\\\|downloadBlob\" \"d:\\\\Xampp\\\\htdocs\\\\ERP\\\\swastik-ecommerce-emp\\\\src\\\\pages\\\\master\"/*.tsx)"
+      "Bash(grep -l \"MasterDataTable\\\\|toCSV\\\\|downloadFile\\\\|downloadBlob\" \"d:\\\\Xampp\\\\htdocs\\\\ERP\\\\swastik-ecommerce-emp\\\\src\\\\pages\\\\master\"/*.tsx)",
+      "Bash(find D:XampphtdocsERPpublic_html -type f -name *product*add*)",
+      "Bash(find 'e:\\\\Web Designs\\\\Warx\\\\Yokesh\\\\swastik\\\\swastik-ecommerce\\\\src' -type f \\\\\\(-name *.tsx -o -name *.ts \\\\\\))",
+      "Bash(find 'e:\\\\Web Designs\\\\Warx\\\\Yokesh\\\\swastik\\\\swastik-ecommerce' -path */node_modules -prune -o -type f \\\\\\(-name *.tsx -o -name *.ts -o -name *.html -o -name *.jsx -o -name *.js \\\\\\) -print)"
     ],
     "additionalDirectories": [
       "d:\\Xampp\\htdocs\\ERP\\public_html\\application\\views\\master",
