@@ -3,15 +3,17 @@ import { Link, useNavigate } from "react-router-dom";
 import { ShoppingCart, Menu, X, Search, ChevronRight, ImageOff } from "lucide-react";
 import { useCart } from "@/context/CartContext";
 import { categories, products } from "@/data/products";
+import { formatPrice } from "@/lib/utils";
+import { useImageError } from "@/hooks/useImageError";
 
 /* ── Product mini-card inside the mega menu ── */
 function MegaMenuProductCard({ product, onClose }: { product: (typeof products)[0]; onClose: () => void }) {
-  const [imgError, setImgError] = useState(false);
+  const { hasError: imgError, onError: onImgError } = useImageError();
   const hasImage = product.media[0]?.url && !imgError;
 
   return (
     <Link
-      to={`/product/${product.slug}`}
+      to={`/product/${product.id}`}
       onClick={onClose}
       className="flex items-center gap-3 p-2 rounded-lg hover:bg-muted/60 transition-colors group"
     >
@@ -22,7 +24,7 @@ function MegaMenuProductCard({ product, onClose }: { product: (typeof products)[
             src={product.media[0].url}
             alt={product.media[0].alt ?? product.name}
             className="w-full h-full object-cover"
-            onError={() => setImgError(true)}
+            onError={onImgError}
           />
         ) : (
           <ImageOff className="h-5 w-5 text-muted-foreground/30" />
@@ -38,7 +40,7 @@ function MegaMenuProductCard({ product, onClose }: { product: (typeof products)[
           {product.name}
         </p>
         <p className="text-xs font-bold text-primary tabular-nums mt-0.5">
-          ₹{product.sellingPrice.toLocaleString("en-IN")}
+          {formatPrice(product.sellingPrice)}
         </p>
       </div>
     </Link>

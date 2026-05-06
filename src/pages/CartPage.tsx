@@ -1,6 +1,7 @@
 import { useCart } from "@/context/CartContext";
 import { Link } from "react-router-dom";
 import { Minus, Plus, Trash2, ArrowLeft, ShoppingCart } from "lucide-react";
+import { formatPrice } from "@/lib/utils";
 
 const GST_RATE = 0.18;
 
@@ -62,7 +63,7 @@ export default function CartPage() {
                   <div className="md:grid md:grid-cols-12 md:gap-4 md:items-center flex flex-col gap-3">
                     {/* Product info */}
                     <div className="md:col-span-6 flex gap-3">
-                      <Link to={`/product/${item.product.slug}`}>
+                      <Link to={`/product/${item.product.id}`}>
                         <img
                           src={item.product.media[0]?.url}
                           alt={item.product.name}
@@ -73,7 +74,7 @@ export default function CartPage() {
                         <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
                           {item.product.brand} · SKU: {item.product.id.replace("prod_", "SW-")}
                         </p>
-                        <Link to={`/product/${item.product.slug}`}>
+                        <Link to={`/product/${item.product.id}`}>
                           <h3 className="text-sm font-semibold text-foreground hover:text-primary transition-colors line-clamp-1">
                             {item.product.name}
                           </h3>
@@ -96,7 +97,7 @@ export default function CartPage() {
                     <div className="md:col-span-2 md:text-center">
                       <span className="md:hidden text-[10px] font-bold uppercase tracking-widest text-muted-foreground mr-2">Price:</span>
                       <span className="text-sm tabular-nums font-semibold">
-                        ₹{unitPrice.toLocaleString("en-IN")}
+                        {formatPrice(unitPrice)}
                       </span>
                     </div>
 
@@ -124,10 +125,10 @@ export default function CartPage() {
                     <div className="md:col-span-2 md:text-right">
                       <span className="md:hidden text-[10px] font-bold uppercase tracking-widest text-muted-foreground mr-2">Total:</span>
                       <span className="text-sm font-bold tabular-nums text-primary">
-                        ₹{lineTotal.toLocaleString("en-IN")}
+                        {formatPrice(lineTotal)}
                       </span>
                       <p className="text-[10px] text-muted-foreground tabular-nums">
-                        + ₹{lineGst.toLocaleString("en-IN")} GST
+                        + {formatPrice(lineGst)} GST
                       </p>
                     </div>
                   </div>
@@ -156,7 +157,7 @@ export default function CartPage() {
                         {item.product.name} ×{item.quantity}
                       </span>
                       <span className="tabular-nums font-medium">
-                        ₹{(unitPrice * item.quantity).toLocaleString("en-IN")}
+                        {formatPrice(unitPrice * item.quantity)}
                       </span>
                     </div>
                   );
@@ -168,13 +169,13 @@ export default function CartPage() {
                 <div className="flex justify-between text-sm">
                   <span className="text-muted-foreground">Subtotal</span>
                   <span className="font-semibold tabular-nums">
-                    ₹{totalPrice.toLocaleString("en-IN")}
+                    {formatPrice(totalPrice)}
                   </span>
                 </div>
                 <div className="flex justify-between text-sm">
                   <span className="text-muted-foreground">GST (18%)</span>
                   <span className="font-semibold tabular-nums">
-                    ₹{gstAmount.toLocaleString("en-IN")}
+                    {formatPrice(gstAmount)}
                   </span>
                 </div>
                 <div className="flex justify-between text-sm">
@@ -188,7 +189,7 @@ export default function CartPage() {
               <div className="border-t border-foreground/[0.08] pt-3 flex justify-between">
                 <span className="text-sm font-bold">Grand Total</span>
                 <span className="text-lg font-bold tabular-nums text-primary">
-                  ₹{(grandTotal + (totalPrice < 10000 ? 500 : 0)).toLocaleString("en-IN")}
+                  {formatPrice(grandTotal + (totalPrice < 10000 ? 500 : 0))}
                 </span>
               </div>
 

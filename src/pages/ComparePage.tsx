@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { useSearchParams, Link } from "react-router-dom";
 import { products } from "@/data/products";
 import { ArrowLeft } from "lucide-react";
+import { formatPrice, stockLabel } from "@/lib/utils";
 
 export default function ComparePage() {
   const [searchParams] = useSearchParams();
@@ -63,7 +64,7 @@ export default function ComparePage() {
                 <td className="p-3 font-medium">Price</td>
                 {compareProducts.map((p) => (
                   <td key={p.id} className="p-3 text-center font-mono font-bold text-primary tabular-nums">
-                    ₹{p.sellingPrice.toLocaleString("en-IN")}
+                    {formatPrice(p.sellingPrice)}
                   </td>
                 ))}
               </tr>
@@ -71,7 +72,7 @@ export default function ComparePage() {
                 <td className="p-3 font-medium">Status</td>
                 {compareProducts.map((p) => (
                   <td key={p.id} className={`p-3 text-center text-xs font-semibold ${p.stockStatus === "in_stock" ? "text-success" : "text-accent"}`}>
-                    {p.stockStatus === "in_stock" ? "In Stock" : "Out of Stock"}
+                    {stockLabel(p.stockStatus)}
                   </td>
                 ))}
               </tr>

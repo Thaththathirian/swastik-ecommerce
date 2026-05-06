@@ -29,7 +29,7 @@ const App = () => (
               <Routes>
                 <Route path="/" element={<ProductListingPage />} />
                 <Route path="/products" element={<ProductListingPage />} />
-                <Route path="/product/:slug" element={<ProductDetailPage />} />
+                <Route path="/product/:id" element={<ProductDetailPage />} />
                 <Route path="/cart" element={<CartPage />} />
                 <Route path="/compare" element={<ComparePage />} />
                 <Route path="*" element={<NotFound />} />

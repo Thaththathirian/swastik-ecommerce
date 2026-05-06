@@ -4,7 +4,8 @@ import { products } from "@/data/products";
 import { useCart } from "@/context/CartContext";
 import { useCompare } from "@/context/CompareContext";
 import { ProductCard } from "@/components/ProductCard";
-import { Variant } from "@/types/product";
+import type { Variant } from "@/types/product";
+import { formatPrice, calcDiscount } from "@/lib/utils";
 import {
   ArrowLeft,
   Check,
@@ -25,10 +26,12 @@ import {
 } from "lucide-react";
 
 export default function ProductDetailPage() {
-  const { slug } = useParams<{ slug: string }>();
-  const product = products.find((p) => p.slug === slug);
+  const { id } = useParams<{ id: string }>();
+  const product = products.find((p) => p.id === id);
+
   const { addItem } = useCart();
   const { addItem: addToCompare, isInCompare } = useCompare();
+
   const [selectedVariant, setSelectedVariant] = useState<Variant | undefined>(
     product?.variants[0]
   );
@@ -39,7 +42,6 @@ export default function ProductDetailPage() {
   const [quantity, setQuantity] = useState(1);
   const [imgErrors, setImgErrors] = useState<Record<number, boolean>>({});
 
-  // Reset state and scroll to top whenever the product slug changes
   useEffect(() => {
     setSelectedVariant(product?.variants[0]);
     setActiveTab("description");
@@ -47,30 +49,7 @@ export default function ProductDetailPage() {
     setQuantity(1);
     setImgErrors({});
     window.scrollTo({ top: 0, behavior: "smooth" });
-  }, [slug]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const currentPrice = selectedVariant?.price ?? product?.sellingPrice ?? 0;
-  const currentStock = selectedVariant
-    ? selectedVariant.stock
-    : (product?.stockQuantity ?? 0);
-  const inCompare = product ? isInCompare(product.id) : false;
-  const sku = product?.id.replace("prod_", "SW-");
-  const savings = (product?.mrp ?? 0) - currentPrice;
-  const isLowStock =
-    product?.lowStockLimit != null &&
-    currentStock > 0 &&
-    currentStock <= product.lowStockLimit;
-
-  // Explicit related products first, then fall back to same-category
-  const relatedProducts = useMemo(() => {
-    if (!product) return [];
-    if (product.relatedProductIds?.length) {
-      return products.filter((p) => product.relatedProductIds!.includes(p.id)).slice(0, 4);
-    }
-    return products
-      .filter((p) => p.id !== product.id && p.category === product.category)
-      .slice(0, 4);
-  }, [product]);
+  }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!product) {
     return (
@@ -83,6 +62,16 @@ export default function ProductDetailPage() {
     );
   }
 
+  const currentPrice = selectedVariant?.price ?? product.sellingPrice;
+  const currentStock = selectedVariant ? selectedVariant.stock : (product.stockQuantity ?? 0);
+  const { savings, pct: discountPct } = calcDiscount(product.mrp, currentPrice);
+  const inCompare = isInCompare(product.id);
+  const moq = product.moq ?? 1;
+  const isLowStock =
+    product.lowStockLimit != null &&
+    currentStock > 0 &&
+    currentStock <= product.lowStockLimit;
+
   const ratingValue = product.rating ?? 4.2;
   const fullStars = Math.floor(ratingValue);
   const hasHalf = ratingValue - fullStars >= 0.5;
@@ -90,24 +79,34 @@ export default function ProductDetailPage() {
     ? Math.round(currentPrice / (1 + product.gstPercent / 100))
     : null;
 
+  const relatedProducts = useMemo(() => {
+    if (product.relatedProductIds?.length) {
+      return products.filter((p) => product.relatedProductIds!.includes(p.id)).slice(0, 4);
+    }
+    return products
+      .filter((p) => p.id !== product.id && p.category === product.category)
+      .slice(0, 4);
+  }, [product]);
+
+  // ── Buy Box ──────────────────────────────────────────────────────────────
   const BuyBox = (
     <div className="border border-foreground/[0.10] rounded-xl p-4 sm:p-5 space-y-4 bg-background shadow-card">
       {/* Price */}
       <div>
         <div className="flex items-baseline gap-1 flex-wrap">
           <span className="text-2xl font-bold tabular-nums">
-            ₹{currentPrice.toLocaleString("en-IN")}
+            {formatPrice(currentPrice)}
           </span>
           <span className="text-base text-muted-foreground font-normal">00</span>
         </div>
         {savings > 0 && (
           <p className="text-xs text-success font-semibold mt-0.5">
-            Save ₹{savings.toLocaleString("en-IN")} ({product.discountPercent}% off)
+            Save {formatPrice(savings)} ({discountPct}% off)
           </p>
         )}
         {priceExGst && product.gstPercent && (
           <p className="text-xs text-muted-foreground mt-0.5">
-            ₹{priceExGst.toLocaleString("en-IN")} + {product.gstPercent}% GST
+            {formatPrice(priceExGst)} + {product.gstPercent}% GST
           </p>
         )}
       </div>
@@ -161,7 +160,7 @@ export default function ProductDetailPage() {
         <p className="text-xs text-muted-foreground mb-2">Quantity:</p>
         <div className="flex items-center gap-3">
           <button
-            onClick={() => setQuantity(Math.max(product.moq ?? 1, quantity - 1))}
+            onClick={() => setQuantity(Math.max(moq, quantity - 1))}
             className="w-8 h-8 rounded-md border border-foreground/20 flex items-center justify-center hover:bg-muted transition-colors"
           >
             <Minus className="h-3 w-3" />
@@ -173,8 +172,8 @@ export default function ProductDetailPage() {
           >
             <Plus className="h-3 w-3" />
           </button>
-          {product.moq && product.moq > 1 && (
-            <span className="text-xs text-muted-foreground">Min: {product.moq} units</span>
+          {moq > 1 && (
+            <span className="text-xs text-muted-foreground">Min: {moq} units</span>
           )}
         </div>
       </div>
@@ -204,6 +203,7 @@ export default function ProductDetailPage() {
     </div>
   );
 
+  // ── Page ──────────────────────────────────────────────────────────────────
   return (
     <div className="pb-20 lg:pb-0 bg-background">
       <div className="container py-4 lg:py-6">
@@ -274,7 +274,7 @@ export default function ProductDetailPage() {
               <div className="flex gap-2 flex-wrap">
                 {product.media.map((m, i) => (
                   <button
-                    key={m.id}
+                    key={m.id ?? i}
                     onClick={() => setMainImage(i)}
                     className={`w-14 h-14 sm:w-16 sm:h-16 rounded-lg overflow-hidden border-2 transition-colors ${
                       i === mainImage
@@ -313,12 +313,12 @@ export default function ProductDetailPage() {
             )}
           </div>
 
-          {/* ═══ Column 3: Buy Box — order-2 mobile, order-3 desktop ═══ */}
+          {/* ═══ Column 3: Buy Box ═══ */}
           <div className="order-2 lg:order-3 lg:sticky lg:top-20">
             {BuyBox}
           </div>
 
-          {/* ═══ Column 2: Product Info — order-3 mobile, order-2 desktop ═══ */}
+          {/* ═══ Column 2: Product Info ═══ */}
           <div className="order-3 lg:order-2 space-y-5">
 
             {/* Brand + Title */}
@@ -337,7 +337,7 @@ export default function ProductDetailPage() {
               <div className="flex flex-wrap gap-x-2 gap-y-1 text-xs text-muted-foreground mt-1.5">
                 <span>Brand: <span className="font-semibold text-foreground">{product.brand}</span></span>
                 <span className="text-foreground/20">|</span>
-                <span>SKU: <span className="font-mono font-semibold text-foreground">{sku}</span></span>
+                <span>SKU: <span className="font-mono font-semibold text-foreground">{product.id}</span></span>
                 {product.model && (
                   <>
                     <span className="text-foreground/20">|</span>
@@ -404,11 +404,13 @@ export default function ProductDetailPage() {
             {/* Price block */}
             <div className="space-y-1.5">
               <div className="flex items-baseline gap-3 flex-wrap">
-                <span className="text-xs font-bold text-white bg-success px-2 py-0.5 rounded">
-                  -{product.discountPercent}%
-                </span>
+                {discountPct > 0 && (
+                  <span className="text-xs font-bold text-white bg-success px-2 py-0.5 rounded">
+                    -{discountPct}%
+                  </span>
+                )}
                 <span className="text-3xl font-bold tabular-nums text-foreground">
-                  ₹{currentPrice.toLocaleString("en-IN")}
+                  {formatPrice(currentPrice)}
                 </span>
                 <span className="text-sm font-normal text-muted-foreground">00</span>
               </div>
@@ -416,12 +418,12 @@ export default function ProductDetailPage() {
                 <span>
                   M.R.P.:{" "}
                   <span className="line-through tabular-nums">
-                    ₹{product.mrp.toLocaleString("en-IN")}
+                    {formatPrice(product.mrp)}
                   </span>
                 </span>
                 {savings > 0 && (
                   <span className="text-success font-semibold">
-                    You save ₹{savings.toLocaleString("en-IN")}
+                    You save {formatPrice(savings)}
                   </span>
                 )}
               </div>
@@ -438,21 +440,9 @@ export default function ProductDetailPage() {
               <p className="text-sm font-bold">Offers</p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {[
-                  {
-                    icon: BadgePercent,
-                    title: "Bulk Discount",
-                    desc: "Extra 5% off on orders above ₹1 Lakh. 3 offers ›",
-                  },
-                  {
-                    icon: FileText,
-                    title: "GST Invoice",
-                    desc: "Get GST invoice & save up to 18% for business purchases. 1 offer ›",
-                  },
-                  {
-                    icon: Shield,
-                    title: "Warranty Offer",
-                    desc: "Free 1-year extended service with purchase. 1 offer ›",
-                  },
+                  { icon: BadgePercent, title: "Bulk Discount",  desc: "Extra 5% off on orders above ₹1 Lakh. 3 offers ›" },
+                  { icon: FileText,     title: "GST Invoice",    desc: "Get GST invoice & save up to 18% for business purchases. 1 offer ›" },
+                  { icon: Shield,       title: "Warranty Offer", desc: "Free 1-year extended service with purchase. 1 offer ›" },
                 ].map(({ icon: Icon, title, desc }) => (
                   <div
                     key={title}
@@ -472,9 +462,9 @@ export default function ProductDetailPage() {
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 py-4 border-y border-foreground/[0.08]">
               {[
                 { icon: FileText, label: "GST Invoice" },
-                { icon: Shield, label: "2 Yr Warranty" },
-                { icon: Package, label: "Secure Pack" },
-                { icon: Award, label: "Top Brand" },
+                { icon: Shield,   label: "2 Yr Warranty" },
+                { icon: Package,  label: "Secure Pack" },
+                { icon: Award,    label: "Top Brand" },
               ].map(({ icon: Icon, label }) => (
                 <div key={label} className="flex flex-col items-center gap-1.5 text-center">
                   <div className="w-9 h-9 rounded-full bg-primary/10 flex items-center justify-center">
@@ -506,7 +496,7 @@ export default function ProductDetailPage() {
                     >
                       {v.name}
                       <span className="block text-[10px] tabular-nums text-muted-foreground mt-0.5">
-                        ₹{v.price.toLocaleString("en-IN")}
+                        {formatPrice(v.price)}
                       </span>
                     </button>
                   ))}
@@ -535,10 +525,7 @@ export default function ProductDetailPage() {
                   <table className="w-full text-sm">
                     <tbody>
                       {product.specifications.slice(0, 5).map((spec, i) => (
-                        <tr
-                          key={spec.id}
-                          className={i % 2 === 0 ? "bg-muted/40" : "bg-background"}
-                        >
+                        <tr key={spec.id} className={i % 2 === 0 ? "bg-muted/40" : "bg-background"}>
                           <td className="py-2.5 px-3 sm:px-4 font-medium text-foreground w-[45%]">
                             {spec.key}
                           </td>
@@ -561,6 +548,13 @@ export default function ProductDetailPage() {
                 )}
               </div>
             )}
+
+            {/* HSN / unit strip */}
+            {product.hsnCode && (
+              <p className="text-xs text-muted-foreground border-t border-foreground/[0.08] pt-3">
+                <span className="font-medium text-foreground">HSN/SAC:</span> {product.hsnCode}
+              </p>
+            )}
           </div>
         </div>
 
@@ -571,8 +565,8 @@ export default function ProductDetailPage() {
               {(
                 [
                   { key: "description", label: "Description & Highlights" },
-                  { key: "specs", label: "Technical Specifications" },
-                  { key: "returns", label: "Returns & Policies" },
+                  { key: "specs",       label: "Technical Specifications" },
+                  { key: "returns",     label: "Returns & Policies" },
                 ] as const
               ).map((tab) => (
                 <button
@@ -634,15 +628,11 @@ export default function ProductDetailPage() {
 
             {activeTab === "specs" && (
               <div className="w-full max-w-2xl space-y-4">
-                {/* Full specs table */}
                 <div className="border border-foreground/[0.08] rounded-lg overflow-hidden">
                   <table className="w-full text-sm">
                     <tbody>
                       {product.specifications.map((spec, i) => (
-                        <tr
-                          key={spec.id}
-                          className={i % 2 === 0 ? "bg-muted/40" : "bg-background"}
-                        >
+                        <tr key={spec.id} className={i % 2 === 0 ? "bg-muted/40" : "bg-background"}>
                           <td className="py-3 px-3 sm:px-4 font-medium text-foreground w-2/5">
                             {spec.key}
                           </td>
@@ -651,7 +641,6 @@ export default function ProductDetailPage() {
                           </td>
                         </tr>
                       ))}
-                      {/* Dimensions row */}
                       {product.dimensions && (
                         <tr className={product.specifications.length % 2 === 0 ? "bg-muted/40" : "bg-background"}>
                           <td className="py-3 px-3 sm:px-4 font-medium text-foreground w-2/5">
@@ -662,7 +651,6 @@ export default function ProductDetailPage() {
                           </td>
                         </tr>
                       )}
-                      {/* Weight row */}
                       {product.productWeight && (
                         <tr className={(product.specifications.length + (product.dimensions ? 1 : 0)) % 2 === 0 ? "bg-muted/40" : "bg-background"}>
                           <td className="py-3 px-3 sm:px-4 font-medium text-foreground w-2/5">
@@ -673,11 +661,10 @@ export default function ProductDetailPage() {
                           </td>
                         </tr>
                       )}
-                      {/* HSN Code row */}
                       {product.hsnCode && (
                         <tr className="bg-muted/20">
                           <td className="py-3 px-3 sm:px-4 font-medium text-foreground w-2/5">
-                            HSN Code
+                            HSN/SAC Code
                           </td>
                           <td className="py-3 px-3 sm:px-4 text-muted-foreground font-mono text-xs">
                             {product.hsnCode}
